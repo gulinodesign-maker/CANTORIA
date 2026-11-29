@@ -102,8 +102,28 @@ function midiEvent(e){
  else{active.delete(key);sustain.delete(key);}
  evaluate();
 }
+const ccState=new Map();
 function controlEvent(e){
- const channel=Number(e.channel)||0,controller=Number(e.controller);
+ const channel=Number(e.channel)||0,controller=Number(e.controller),value=Number(e.value);
+ if(!Number.isInteger(controller)||controller<0||controller>127||!Number.isFinite(value))return;
+ const id=channel+':'+controller,previous=ccState.get(id);
+ ccState.set(id,value);
+ if(armed&&value>0){
+  const old=Object.keys(bindings).find(k=>bindings[k]?.type==='cc'&&bindings[k]?.controller===controller&&bindings[k]?.channel===channel&&k!==armed.key);
+  if(old)delete bindings[old];
+  bindings[armed.key]={type:'cc',controller,channel,threshold:value>=64?64:1};
+  try{localStorage.setItem('cantoria-midi-bindings',JSON.stringify(bindings));}catch(_){}
+  const done=armed.done;armed=null;done?.();return;
+ }
+ const command=Object.entries(bindings).find(([,v])=>v.type==='cc'&&Number(v.controller)===controller&&Number(v.channel)===channel);
+ if(command){
+  const threshold=command[1].threshold||1;
+  if(value>=threshold&&(previous===undefined||previous<threshold)){
+   const key=command[0],selector=key.startsWith('nav:')?'[data-nav="'+key.slice(4)+'"]':'[data-action="'+key+'"]';
+   document.querySelector(selector)?.click();
+  }
+  return;
+ }
  if(controller===64){const down=Number(e.value)>=64;pedal.set(channel,down);if(!down){for(const key of sustain){if(key.startsWith(channel+':')){active.delete(key);sustain.delete(key);}}}}
  if(controller===120||controller===123){for(const key of active.keys())if(key.startsWith(channel+':'))active.delete(key);}
 }
