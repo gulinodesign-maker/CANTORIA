@@ -119,6 +119,10 @@ function theme(el,color){
  el.style.setProperty('--liturgical-on-primary',p.ink);
  el.style.setProperty('--liturgical-soft',p.soft);
  el.style.setProperty('--liturgical-border',p.border);
+ const rgb=p.accent.slice(1).match(/../g).map(x=>parseInt(x,16)).join(',');
+ el.style.setProperty('--liturgical-rgb',rgb);
+ el.style.setProperty('--liturgical-button-gold',name==='white'||name==='rose'?'#624718':'#edc66d');
+ el.style.setProperty('--liturgical-ornament-gold',name==='white'||name==='rose'?'#886321':'#EBC16F');
  el.style.setProperty('--forest',p.accent);
  el.style.setProperty('--forest-2',p.secondary);
  el.dataset.liturgicalColor=name;
