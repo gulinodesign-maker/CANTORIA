@@ -2533,6 +2533,17 @@
 .home-tile .home-tile-icon{background:rgba(var(--liturgical-rgb,23,70,56),.15)!important;color:var(--liturgical-accent,#174638)!important}
 .app-back-btn,.cantoria-home-button,.reader-independent-back,.reader-follow-btn,.reader-menu-btn,.reader-audio-btn{background:var(--liturgical-primary,#174638)!important;color:var(--liturgical-button-gold,#edc66d)!important}
 .reader-follow-btn[data-listening="true"],.reader-follow-btn.midi-active{outline:2px solid #d3a13c!important}
+</style><style id="cantoria-build83-flow">
+.mass-flow-layout{display:grid;grid-template-columns:minmax(0,32%) minmax(0,1fr);gap:clamp(8px,2vw,24px);align-items:start;width:100%}
+.mass-flow-layout>.mass-song-tiles{min-width:0!important;width:100%!important;margin:0!important}
+.mass-flow{min-width:0;position:sticky;top:calc(env(safe-area-inset-top,0px) + 115px);display:flex;flex-direction:column;gap:6px;max-height:calc(100dvh - 180px)}
+.mass-flow-controls{display:flex;gap:6px;justify-content:center}.mass-flow-controls button{width:44px;height:36px;border:1px solid var(--liturgical-border);border-radius:8px;background:var(--liturgical-primary);color:var(--liturgical-on-primary);font-size:22px}
+.mass-flow-list{overflow-y:auto;overscroll-behavior:contain;padding:4px;min-height:0;scrollbar-width:thin}
+.mass-flow-step{display:block;width:100%;min-height:34px;padding:7px 4px;border:1px solid var(--liturgical-accent);border-radius:7px;background:#fffdf7;color:var(--liturgical-accent);font-size:clamp(11px,1.65vw,16px);font-weight:600;line-height:1.2;overflow-wrap:anywhere;white-space:normal}
+.mass-flow-step.musical{background:var(--liturgical-primary);color:var(--liturgical-on-primary)}
+.mass-flow-step.current{outline:2px solid #c49b49;outline-offset:1px}.mass-flow-step.past,.mass-flow-arrow.past{opacity:.5}.mass-flow-step:disabled{opacity:.5}
+.mass-flow-arrow{text-align:center;color:var(--liturgical-accent);font-size:19px;line-height:22px}
+@media(max-width:600px){.mass-flow-layout{grid-template-columns:minmax(0,37%) minmax(0,1fr);gap:6px}.mass-flow-layout .song-cover .cover-content{padding-left:0!important;padding-right:24px!important}.mass-flow-layout .song-cover .corner-ornament{opacity:.65}.mass-flow-layout .cover-label{font-size:clamp(12px,3vw,17px)!important}.mass-flow-layout .mass-song-remove{right:3px!important;width:24px!important;height:24px!important}.mass-flow{top:100px;max-height:calc(100dvh - 130px)}}
 </style></head>
 <body>
   <div id="app"></div>
@@ -2986,13 +2997,34 @@ function massesHTML(){
  const pastCards=past.map(m=>massCard(m,true)).join('');
  return `<div class="mass-list-action-row" role="group" aria-label="Crea una Messa"><button type="button" class="mass-create-btn" data-action="create-mass" aria-label="Crea nuova Messa"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg><span>Nuova Messa</span></button></div><h2 class="section-kicker">In programma · ${planned.length}</h2><div class="tiles">${plannedCards||'<div class="empty">Nessuna Messa in programma.</div>'}</div><h2 class="section-kicker">Storico · ${past.length}</h2><div class="tiles">${pastCards||'<div class="empty">Le Messe celebrate compariranno qui.</div>'}</div>`;
 }
+// Build 83: manual liturgical timeline, independent of MIDI chord following.
+function massFlow(mass){
+ const ctx=liturgicalContextFor(mass),rules=window.CantoriaLiturgical.roleNotes(ctx),amb=ctx.rite==='ambrosian';
+ const steps=[],used=new Set();
+ const event=(id,title)=>steps.push({id,title});
+ const songs=(id,role,title)=>{
+  const matches=(mass.items||[]).filter(item=>{const song=store.songs.find(x=>x.id===item.songId);return !used.has(item.id)&&String(item.label||song?.liturgicalRole||song?.liturgicalFunction||'').trim().toLowerCase()===role.toLowerCase();});
+  if(!matches.length){event(id,title||role);return;}
+  for(const item of matches){used.add(item.id);const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}
+ };
+ event('start','Inizio celebrazione');songs('entrance','Ingresso','Processione di ingresso');event('greeting','Segno della croce e saluto');songs('penitential','Atto penitenziale');if(!rules.skipGloria)songs('gloria','Gloria');event('collect','Colletta');
+ event('reading1','Prima lettura');songs('psalm','Salmo','Salmo responsoriale');event('reading2','Seconda lettura (se prevista)');if(!rules.skipAlleluia)songs('alleluia','Alleluia','Acclamazione al Vangelo');else event('acclamation','Acclamazione al Vangelo');event('gospel','Vangelo');event('homily','Omelia');
+ if(amb){event('after-gospel','Canto dopo il Vangelo');event('prayers','Preghiera dei fedeli');event('peace','Scambio della pace');songs('offertory','Offertorio','Presentazione dei doni');event('creed','Credo (se previsto)');}else{event('creed','Credo (se previsto)');event('prayers','Preghiera dei fedeli');songs('offertory','Offertorio','Presentazione dei doni');}
+ event('offer-prayer','Orazione sulle offerte');event('preface','Prefazio');songs('sanctus','Santo');event('eucharist','Preghiera eucaristica e consacrazione');event('memorial','Acclamazione memoriale');event('doxology','Dossologia e Amen');if(amb)event('fraction','Frazione del pane');event('father','Padre nostro');if(!amb)event('peace','Scambio della pace');songs('agnus','Agnello di Dio',amb?'Preparazione alla Comunione':'Agnello di Dio');songs('communion','Comunione');songs('thanks','Ringraziamento','Silenzio e ringraziamento');event('postcommunion','Orazione dopo la Comunione');event('blessing','Benedizione e congedo');songs('final','Canto finale');
+ for(const item of mass.items||[]){if(!used.has(item.id)){const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}}
+ event('end','Fine celebrazione');return steps;
+}
+function massFlowIndex(mass,steps){if(mass.celebratedAt)return steps.length;const i=steps.findIndex(x=>x.id===mass.flowStep);return i<0?0:i;}
+function massFlowHTML(mass){const steps=massFlow(mass),index=massFlowIndex(mass,steps);return `<aside class="mass-flow" aria-label="Sequenza della celebrazione"><div class="mass-flow-controls"><button type="button" data-action="mass-flow-prev" aria-label="Fase precedente" ${index===0||mass.celebratedAt?'disabled':''}>↑</button><button type="button" data-action="mass-flow-next" aria-label="Fase successiva" ${index>=steps.length-1||mass.celebratedAt?'disabled':''}>↓</button></div><div class="mass-flow-list">${steps.map((step,i)=>`${i?`<div class="mass-flow-arrow ${i<=index?'past':''}" aria-hidden="true">↓</div>`:''}<button type="button" class="mass-flow-step ${step.item?'musical':''} ${i<index?'past':i===index?'current':''}" ${i===index?'aria-current="step"':''} data-action="mass-flow-select" data-step="${escapeAttr(step.id)}" ${mass.celebratedAt&&!step.item?'disabled':''}>${step.item?'♫ ':''}${escape(step.title)}</button>`).join('')}</div></aside>`;}
+function setMassFlow(mass,id){if(!mass||mass.celebratedAt)return;mass.flowStep=id;persist();}
+
 function massDetailHTML(){
  const mass=currentMass(),done=!!mass.celebratedAt;
  const buttons=done?
   `<button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✓</span><span>Celebrata</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`:
   `<button class="primary-btn mass-tool" type="button" data-action="add-to-mass"><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" data-action="finish-mass"><span aria-hidden="true">✓</span><span>Segna celebrata</span></button><button class="outline-btn mass-tool" type="button" data-action="edit-mass-liturgical"><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" data-action="import-to-mass"><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`;
  return `<div class="mass-detail-tools" role="group" aria-label="Gestione Messa">${buttons}</div><input type="file" id="massSongImportInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa brano nella Messa">
-  <div class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
+  <div class="mass-flow-layout">${massFlowHTML(mass)}<div class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
   const song=store.songs.find(x=>x.id===item.songId);
   const title=done?(item.archiveTitle||song?.title||'Canto non disponibile'):(song?.title||'Canto non disponibile');
   const used=!!item.usedAt;
@@ -3004,7 +3036,7 @@ function massDetailHTML(){
     ${!done?`<button type="button" class="mass-song-remove" data-action="ask-remove-mass-item" data-item="${escapeAttr(item.id)}" title="Rimuovi dalla Messa" aria-label="Rimuovi ${escapeAttr(title)} dalla Messa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`:''}
     </div>
    </article>`;
- }).join('')||'<div class="empty">Nessun canto in questa scaletta.</div>'}</div>
+ }).join('')||'<div class="empty">Nessun canto in questa scaletta.</div>'}</div></div>
  ${done?'<div class="mass-archive-footer"><button class="text-btn" data-action="reopen-mass">Riapri per modificare</button><button class="outline-btn" data-action="reuse-mass">Riutilizza scaletta</button></div>':''}`;
 }
 const OCR_JS_URL='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
@@ -3640,6 +3672,7 @@ if(typeof setInterval==='function')setInterval(refreshLiturgicalDate,60000);
 if(typeof setInterval==='function')setInterval(()=>{const el=document.querySelector('#cantoriaHomeClock');if(el)el.textContent=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});},15000);
 
 function render(){
+ const oldFlow=document.querySelector('.mass-flow-list'),flowScroll=oldFlow?.scrollTop||0;
  const oldStage=document.querySelector('#readerStage'),oldReader=document.querySelector('#readerLayer');
  const oldSong=oldReader?.dataset.song,oldScroll=oldStage?.scrollTop||0;
  root.innerHTML=appHTML();
@@ -3653,6 +3686,7 @@ function render(){
   });
  }
  requestAnimationFrame(()=>{
+  const flow=document.querySelector('.mass-flow-list');if(flow){flow.scrollTop=flowScroll;const current=flow.querySelector('.current');if(current){const a=current.getBoundingClientRect(),b=flow.getBoundingClientRect();if(a.top<b.top||a.bottom>b.bottom)flow.scrollTop+=a.top-b.top-flow.clientHeight/3;}}
   fitSongToDisplay();alignChords();
   const newStage=document.querySelector('#readerStage'),newReader=document.querySelector('#readerLayer');
   if(newStage&&oldSong===newReader?.dataset.song&&newReader?.classList.contains('reader-portrait'))newStage.scrollTop=oldScroll;
@@ -3705,7 +3739,7 @@ function markCurrentMassSongUsed(){
  if(!saveStore(store)){delete item.usedAt;return false;}
  return true;
 }
-function openSong(songId, shift=0, massItemId=null){const song=store.songs.find(x=>x.id===songId);if(!song)return;window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
+function openSong(songId, shift=0, massItemId=null){if(massItemId)setMassFlow(currentMass(),'song:'+massItemId);const song=store.songs.find(x=>x.id===songId);if(!song)return;window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
 function modifyMassItem(id,fn){const m=currentMass(),item=m?.items.find(x=>x.id===id);if(!item)return;fn(item,m);persist();render();}
 function openChordModal(si,li,ai,slot=0){state.modal={type:'chord-edit',si,li,ai,slot};render();}
 function makeCantoriaPdf(song,shift=0){
@@ -3946,6 +3980,13 @@ root.addEventListener('click',e=>{
  if(window.CantoriaMIDIFollow?.isPlaying()&&el.closest('#readerPaper')&&!['edit-chord','edit-chord-only'].includes(el.dataset.action))return;
  if(el.dataset.nav){state.massId=null;go(el.dataset.nav);return;}
  const action=el.dataset.action;
+ if(['mass-flow-prev','mass-flow-next','mass-flow-select'].includes(action)){
+  const mass=currentMass();if(!mass)return;const steps=massFlow(mass),index=massFlowIndex(mass,steps);
+  const step=action==='mass-flow-select'?steps.find(x=>x.id===el.dataset.step):steps[Math.max(0,Math.min(steps.length-1,index+(action==='mass-flow-next'?1:-1)))];
+  if(!step)return;setMassFlow(mass,step.id);
+  if(action==='mass-flow-select'&&step.item){const item=mass.items.find(x=>x.id===step.item);if(item){openSong(item.songId,item.shift,item.id);return;}}
+  render();return;
+ }
  if(action==='delete-lyric-syllable'||action==='delete-lyric-word'){
   const m=state.modal;
   if(m?.type!=='syllable-edit')return;
