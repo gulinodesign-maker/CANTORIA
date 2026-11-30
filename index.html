@@ -2544,7 +2544,13 @@
 .mass-flow-step.current{outline:2px solid #c49b49;outline-offset:1px}.mass-flow-step.past,.mass-flow-arrow.past{opacity:.5}.mass-flow-step:disabled{opacity:.5}
 .mass-flow-arrow{text-align:center;color:var(--liturgical-accent);font-size:19px;line-height:22px}
 @media(max-width:600px){.mass-flow-layout{grid-template-columns:minmax(0,37%) minmax(0,1fr);gap:6px}.mass-flow-layout .song-cover .cover-content{padding-left:0!important;padding-right:24px!important}.mass-flow-layout .song-cover .corner-ornament{opacity:.65}.mass-flow-layout .cover-label{font-size:clamp(12px,3vw,17px)!important}.mass-flow-layout .mass-song-remove{right:3px!important;width:24px!important;height:24px!important}.mass-flow{top:100px;max-height:calc(100dvh - 130px)}}
-</style><style>.mass-detail-tools{grid-template-columns:repeat(5,minmax(0,1fr))!important}.mass-detail-tools .mass-tool{min-width:0;white-space:normal}.mass-detail-tools [aria-pressed="true"]{outline:2px solid var(--gold)}.mass-flow-hidden{width:100%}</style></head>
+</style><style>.mass-detail-tools{grid-template-columns:repeat(5,minmax(0,1fr))!important}.mass-detail-tools .mass-tool{min-width:0;white-space:normal}.mass-detail-tools [aria-pressed="true"]{outline:2px solid var(--gold)}.mass-flow-hidden{width:100%}</style><style id="cantoria-build87-portrait-input">
+@media (orientation:portrait){.reader-layer .reader-toolbar>.reader-independent-back{left:calc(env(safe-area-inset-left,0px) + 34px)!important}}
+/* Keep editable controls at the iOS focus-zoom threshold, without disabling pinch zoom. */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]{font-size:16px!important}
+.modal-shade:has(.modal-card){top:var(--cantoria-keyboard-top,0px)!important;bottom:auto!important;height:var(--cantoria-visible-height,100dvh)!important;box-sizing:border-box!important;overflow:auto!important}
+.modal-shade .modal-card{max-height:calc(var(--cantoria-visible-height,100dvh) - 42px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))!important;overflow-y:auto!important;overscroll-behavior:contain}
+</style></head>
 <body>
   <div id="app"></div>
   <div id="print-sheet"></div>
@@ -2713,7 +2719,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:85};
+const releaseInfo={version:'1.1',build:87};
 const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
@@ -3211,7 +3217,7 @@ function settingsHTML(){
   <select id="liturgicalRite" aria-label="Rito liturgico"><option value="roman">Romano</option><option value="ambrosian">Ambrosiano</option></select>
   <p>Il colore delle feste particolari può essere modificato nella singola Messa. Il calendario generale non sostituisce l'ordo diocesano.</p>
  </div>
- <div class="panel"><h3>Tastiera USB MIDI</h3><p>Collega una tastiera USB MIDI all'iPhone o all'iPad. La separazione tra accompagnamento e melodia viene calcolata automaticamente.</p><div class="midi-connection-line"><span id="midiConnectionLed" class="midi-connection-led" role="img" aria-label="MIDI disconnesso"></span><span id="midiConnectionStatus" role="status">Ricerca tastiera MIDI…</span></div><p>Tieni premuto un pulsante dell'app per associarlo a un tasto fisico MIDI.</p></div>
+ <div class="panel"><h3>Tastiera USB MIDI</h3><p>Collega una tastiera USB MIDI all'iPhone o all'iPad. La separazione tra accompagnamento e melodia viene calcolata automaticamente.</p><div class="midi-connection-line"><span id="midiConnectionLed" class="midi-connection-led" role="img" aria-label="MIDI disconnesso"></span><span id="midiConnectionStatus" role="status">Ricerca tastiera MIDI…</span></div><p>Tieni premuto un pulsante dell'app per associarlo a un tasto fisico MIDI.</p><label for="midiTolerance">Tolleranza riconoscimento MIDI</label><input id="midiTolerance" type="range" min="0" max="100" value="${window.CantoriaMIDIFollow?.tolerance??35}" oninput="window.CantoriaMIDIFollow?.setTolerance(this.value);document.getElementById('midiToleranceLabel').textContent=followToleranceLabel(this.value)" style="width:100%"><p id="midiToleranceLabel">${followToleranceLabel(window.CantoriaMIDIFollow?.tolerance??35)}</p></div>
  <div class="panel"><h3>Dati e salvataggi</h3><p>Conserva una copia dei brani e delle Messe nell’app File. I dati restano sul dispositivo finché non ripristini un backup.</p><div class="settings-backup-actions"><button type="button" class="outline-btn" data-action="backup">Esporta backup</button><label class="outline-btn settings-restore-btn" for="backupInput">Ripristina backup<input type="file" id="backupInput" accept=".json,application/json" class="visually-hidden-file" aria-label="Seleziona il backup JSON"></label></div></div>
  <div class="panel"><h3>Ultimo aggiornamento</h3><p aria-label="Build corrente">Versione ${escape(releaseInfo.version)} · Build ${releaseInfo.build}</p><button type="button" class="outline-btn" data-action="show-release-notes">Novità dell'ultima versione</button></div>
  </div>`;}
@@ -4595,5 +4601,7 @@ fetch('./release.json',{cache:'no-store'}).then(async response=>{
 <script src="./score-geometry.js"></script>
 <script src="./score-metadata.js"></script>
   <script src="./score-editor.js"></script>
-</body>
+<script id="cantoria-build87-keyboard">
+(()=>{const viewport=window.visualViewport;if(!viewport)return;const root=document.documentElement;function sync(){const editing=document.activeElement?.matches('input,textarea,select,[contenteditable=true]');if(editing&&viewport.height<window.innerHeight-80){root.style.setProperty('--cantoria-visible-height',viewport.height+'px');root.style.setProperty('--cantoria-keyboard-top',viewport.offsetTop+'px');}else{root.style.removeProperty('--cantoria-visible-height');root.style.removeProperty('--cantoria-keyboard-top');}}viewport.addEventListener('resize',sync);viewport.addEventListener('scroll',sync);document.addEventListener('focusin',sync);document.addEventListener('focusout',()=>requestAnimationFrame(sync));})();
+</script></body>
 </html>
