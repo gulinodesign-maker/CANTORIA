@@ -1,10 +1,11 @@
 (function(){'use strict';
 const names={DO:0,RE:2,MI:4,FA:5,SOL:7,LA:9,SI:11};
 const parseChord=value=>{
- const m=String(value||'').toUpperCase().replaceAll('♯','#').replaceAll('♭','B').match(/^(DO|RE|MI|FA|SOL|LA|SI)(#|B)?(.*)$/);
+ const raw=String(value||'');
+ const m=raw.toUpperCase().replaceAll('♯','#').replaceAll('♭','B').match(/^(DO|RE|MI|FA|SOL|LA|SI)(#|B)?(.*)$/);
  if(!m)return null;
  const root=(names[m[1]]+(m[2]==='#'?1:m[2]==='B'?-1:0)+12)%12,tail=m[3]||'';
- let intervals=/DIM|°/.test(tail)?[0,3,6]:/AUG|\+/.test(tail)?[0,4,8]:/MIN|^-|^M(?!AJ)/.test(tail)?[0,3,7]:[0,4,7];
+ let intervals=/DIM|°/.test(tail)?[0,3,6]:/AUG|\+/.test(tail)?[0,4,8]:(/MIN|^-/.test(tail)||/^(?:DO|RE|MI|FA|SOL|LA|SI)[#b♯♭]?m(?!aj)/.test(raw))?[0,3,7]:[0,4,7];
  if(/SUS2/.test(tail))intervals=[0,2,7];
  if(/SUS4/.test(tail))intervals=[0,5,7];
  if(/7/.test(tail))intervals.push(/MAJ7|7M/.test(tail)?11:10);
@@ -20,6 +21,8 @@ const plugin=()=>{
 };
 let native=null,webAccess=null,seq=0,connected=false,deviceName='',running=false,score=[],songID=null,cursor=0,pageCallback=null,armed=null,bindings={},pollBusy=false;
 let candidate=-1,candidateAt=0,lastAdvance=0,split=60,splitSamples=[],lastHarmony='',lastHarmonyAt=0;
+let tolerance=35;try{const v=localStorage.getItem('cantoria-midi-tolerance');if(v!==null)tolerance=Math.max(0,Math.min(100,Number(v)||0));}catch(_){}
+let chordCache=[];
 const active=new Map(),sustain=new Set(),pedal=new Map();
 try{bindings=JSON.parse(localStorage.getItem('cantoria-midi-bindings')||'{}')}catch(_){}
 const time=()=>Date.now(),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -58,27 +61,21 @@ function notesForHarmony(){
 }
 function evaluate(){
  if(!running||!connected||cursor>=score.length-1)return;
- const t=time(),notes=notesForHarmony();
+ const t=time(),windowMs=65+Math.round(tolerance*.65);
+ const notes=[...active.values()].filter(v=>!sustain.has(noteKey(v.channel,v.note))&&t-v.at<=windowMs).sort((a,b)=>a.note-b.note);
  if(notes.length<2)return;
- const pcs=new Set(notes.map(x=>x.note%12));
- const bass=notes[0].note%12;
- const current=parseChord(score[cursor]?.label);
- const possible=[];
- for(let index=cursor;index<Math.min(score.length,cursor+4);index++){
-  const chord=parseChord(score[index].label);if(!chord)continue;
-  const hits=chord.filter(pc=>pcs.has(pc)).length;
-  const extras=[...pcs].filter(pc=>!chord.includes(pc)).length;
-  const confidence=hits/chord.length-.14*extras+(chord.includes(bass)?.12:0);
-  possible.push({index,hits,confidence,chord});
- }
- possible.sort((a,b)=>b.confidence-a.confidence||a.index-b.index);
- const best=possible[0],present=possible.find(x=>x.index===cursor);
- if(!best||best.index<=cursor||best.hits<2||best.confidence<.66)return;
- // Never advance on a pitch set also explained by the current chord.
- if(present&&best.confidence-present.confidence<.17)return;
- if(candidate!==best.index){candidate=best.index;candidateAt=t;return;}
- if(t-candidateAt<90||t-lastAdvance<140)return;
- setCursor(best.index);
+ const pcs=new Set(notes.map(v=>v.note%12)),bass=notes[0].note%12;
+ const current=chordCache[cursor],next=chordCache[cursor+1];
+ if(!next||!current)return;
+ const hits=next.filter(pc=>pcs.has(pc)).length;
+ const extras=[...pcs].filter(pc=>!next.includes(pc)).length;
+ const distinctive=next.some(pc=>pcs.has(pc)&&!current.includes(pc));
+ const same=next.length===current.length&&next.every(pc=>current.includes(pc));
+ if(same||!distinctive||!next.includes(bass))return;
+ const required=tolerance>=65?next.length:Math.min(next.length,tolerance<=20?2:3);
+ if(hits<required||extras>(tolerance<65?1:0))return;
+ if(hits<next.length&&current.filter(pc=>pcs.has(pc)).length>=hits)return;
+ setCursor(cursor+1);
 }
 function noteKey(channel,note){return channel+':'+note;}
 function midiEvent(e){
@@ -100,7 +97,7 @@ function midiEvent(e){
  if(on){active.set(key,{note,channel,at:time()});sustain.delete(key);}
  else if(pedal.get(channel)){sustain.add(key);}
  else{active.delete(key);sustain.delete(key);}
- evaluate();
+ if(on)evaluate();
 }
 const ccState=new Map();
 function controlEvent(e){
@@ -149,11 +146,11 @@ async function poll(){
  }catch(err){connected=false;status();if(!webAccess)await setupWebMIDI();}
  finally{pollBusy=false;}
 }
-setInterval(poll,35);
+setInterval(poll,12);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 window.CantoriaMIDIFollow={
- parseChord,isPlaying,get connected(){return connected;},
- setScore(id,items,callback){if(songID!==id){songID=id;cursor=0;candidate=-1;}score=items||[];pageCallback=callback;cursor=clamp(cursor,0,Math.max(0,score.length-1));highlight();},
+ parseChord,isPlaying,get tolerance(){return tolerance;},setTolerance(value){tolerance=clamp(Number(value)||0,0,100);try{localStorage.setItem('cantoria-midi-tolerance',String(tolerance));}catch(_){}},get connected(){return connected;},
+ setScore(id,items,callback){if(songID!==id){songID=id;cursor=0;candidate=-1;}score=items||[];chordCache=score.map(item=>parseChord(item.label));pageCallback=callback;cursor=clamp(cursor,0,Math.max(0,score.length-1));highlight();},
  refresh(){status();highlight();},reset(){running=false;active.clear();cursor=0;status();},
  rewind(){setCursor(0);},seekToChord(id){const i=score.findIndex(x=>x.id===id);return setCursor(i);},
  async toggle(){await poll();if(!connected)throw Error('Nessuna tastiera MIDI collegata. Controlla il cavo USB e la connessione iOS.');running=!running;candidate=-1;active.clear();status();},
