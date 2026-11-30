@@ -3734,9 +3734,16 @@ function reorderedMassItems(items,itemId,targetIndex){
 }
 function markCurrentMassSongUsed(){
  const mass=currentMass(),item=mass?.items?.find(x=>x.id===state.massItemId);
- if(!mass||mass.celebratedAt||!item||item.usedAt)return true;
- item.usedAt=new Date().toISOString();
- if(!saveStore(store)){delete item.usedAt;return false;}
+ if(!mass||mass.celebratedAt||!item)return true;
+ const previousUsed=item.usedAt,previousStep=mass.flowStep;
+ const steps=massFlow(mass),index=steps.findIndex(step=>step.item===item.id);
+ if(!item.usedAt)item.usedAt=new Date().toISOString();
+ if(index>=0&&index+1<steps.length)mass.flowStep=steps[index+1].id;
+ if(!saveStore(store)){
+  if(previousUsed===undefined)delete item.usedAt;else item.usedAt=previousUsed;
+  if(previousStep===undefined)delete mass.flowStep;else mass.flowStep=previousStep;
+  return false;
+ }
  return true;
 }
 function openSong(songId, shift=0, massItemId=null){if(massItemId)setMassFlow(currentMass(),'song:'+massItemId);const song=store.songs.find(x=>x.id===songId);if(!song)return;window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
