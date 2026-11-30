@@ -2544,7 +2544,7 @@
 .mass-flow-step.current{outline:2px solid #c49b49;outline-offset:1px}.mass-flow-step.past,.mass-flow-arrow.past{opacity:.5}.mass-flow-step:disabled{opacity:.5}
 .mass-flow-arrow{text-align:center;color:var(--liturgical-accent);font-size:19px;line-height:22px}
 @media(max-width:600px){.mass-flow-layout{grid-template-columns:minmax(0,37%) minmax(0,1fr);gap:6px}.mass-flow-layout .song-cover .cover-content{padding-left:0!important;padding-right:24px!important}.mass-flow-layout .song-cover .corner-ornament{opacity:.65}.mass-flow-layout .cover-label{font-size:clamp(12px,3vw,17px)!important}.mass-flow-layout .mass-song-remove{right:3px!important;width:24px!important;height:24px!important}.mass-flow{top:100px;max-height:calc(100dvh - 130px)}}
-</style></head>
+</style><style>.mass-detail-tools{grid-template-columns:repeat(5,minmax(0,1fr))!important}.mass-detail-tools .mass-tool{min-width:0;white-space:normal}.mass-detail-tools [aria-pressed="true"]{outline:2px solid var(--gold)}.mass-flow-hidden{width:100%}</style></head>
 <body>
   <div id="app"></div>
   <div id="print-sheet"></div>
@@ -2713,7 +2713,8 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:null};
+const releaseInfo={version:'1.1',build:85};
+const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
 try{if(localStorage.getItem(LITURGICAL_RITE_KEY)==='ambrosian')liturgicalRite='ambrosian';}catch(_){/* local storage unavailable */}
@@ -3023,8 +3024,8 @@ function massDetailHTML(){
  const buttons=done?
   `<button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✓</span><span>Celebrata</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`:
   `<button class="primary-btn mass-tool" type="button" data-action="add-to-mass"><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" data-action="finish-mass"><span aria-hidden="true">✓</span><span>Segna celebrata</span></button><button class="outline-btn mass-tool" type="button" data-action="edit-mass-liturgical"><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" data-action="import-to-mass"><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`;
- return `<div class="mass-detail-tools" role="group" aria-label="Gestione Messa">${buttons}</div><input type="file" id="massSongImportInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa brano nella Messa">
-  <div class="mass-flow-layout">${massFlowHTML(mass)}<div class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
+ return `<div class="mass-detail-tools" role="group" aria-label="Gestione Messa">${buttons}<button class="outline-btn mass-tool" type="button" data-action="toggle-mass-flow" aria-pressed="${visibleMassFlows.has(mass.id)}"><span aria-hidden="true">⇅</span><span>Scaletta</span></button></div><input type="file" id="massSongImportInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa brano nella Messa">
+  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-layout':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
   const song=store.songs.find(x=>x.id===item.songId);
   const title=done?(item.archiveTitle||song?.title||'Canto non disponibile'):(song?.title||'Canto non disponibile');
   const used=!!item.usedAt;
@@ -3212,7 +3213,7 @@ function settingsHTML(){
  </div>
  <div class="panel"><h3>Tastiera USB MIDI</h3><p>Collega una tastiera USB MIDI all'iPhone o all'iPad. La separazione tra accompagnamento e melodia viene calcolata automaticamente.</p><div class="midi-connection-line"><span id="midiConnectionLed" class="midi-connection-led" role="img" aria-label="MIDI disconnesso"></span><span id="midiConnectionStatus" role="status">Ricerca tastiera MIDI…</span></div><p>Tieni premuto un pulsante dell'app per associarlo a un tasto fisico MIDI.</p></div>
  <div class="panel"><h3>Dati e salvataggi</h3><p>Conserva una copia dei brani e delle Messe nell’app File. I dati restano sul dispositivo finché non ripristini un backup.</p><div class="settings-backup-actions"><button type="button" class="outline-btn" data-action="backup">Esporta backup</button><label class="outline-btn settings-restore-btn" for="backupInput">Ripristina backup<input type="file" id="backupInput" accept=".json,application/json" class="visually-hidden-file" aria-label="Seleziona il backup JSON"></label></div></div>
- <div class="panel"><h3>Ultimo aggiornamento</h3><button type="button" class="outline-btn" data-action="show-release-notes">Novità dell'ultima versione</button></div>
+ <div class="panel"><h3>Ultimo aggiornamento</h3><p aria-label="Build corrente">Versione ${escape(releaseInfo.version)} · Build ${releaseInfo.build}</p><button type="button" class="outline-btn" data-action="show-release-notes">Novità dell'ultima versione</button></div>
  </div>`;}
 function appHTML(){
  const views={home:homeHTML,library:libraryHTML,masses:massesHTML,capture:captureHTML,settings:settingsHTML};
@@ -3987,6 +3988,7 @@ root.addEventListener('click',e=>{
  if(window.CantoriaMIDIFollow?.isPlaying()&&el.closest('#readerPaper')&&!['edit-chord','edit-chord-only'].includes(el.dataset.action))return;
  if(el.dataset.nav){state.massId=null;go(el.dataset.nav);return;}
  const action=el.dataset.action;
+ if(action==='toggle-mass-flow'){const mass=currentMass();if(!mass)return;if(visibleMassFlows.has(mass.id))visibleMassFlows.delete(mass.id);else visibleMassFlows.add(mass.id);render();return;}
  if(['mass-flow-prev','mass-flow-next','mass-flow-select'].includes(action)){
   const mass=currentMass();if(!mass)return;const steps=massFlow(mass),index=massFlowIndex(mass,steps);
   const step=action==='mass-flow-select'?steps.find(x=>x.id===el.dataset.step):steps[Math.max(0,Math.min(steps.length-1,index+(action==='mass-flow-next'?1:-1)))];
