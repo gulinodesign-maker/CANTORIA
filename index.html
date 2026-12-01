@@ -2719,7 +2719,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:87};
+const releaseInfo={version:'1.1',build:88};
 const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
@@ -3422,7 +3422,7 @@ function modalHTML(){const m=state.modal;
     <div class="song-options-grid">
       <button type="button" class="song-option-tile" data-action="choose-section-text"${noScore}><span aria-hidden="true">✎</span><span>Modifica testo delle strofe</span></button>
       <button type="button" class="song-option-tile" data-action="band-colors"${noScore}><span aria-hidden="true">◒</span><span>Colori pill e accordi</span></button>
-      <button type="button" class="song-option-tile" data-action="show-original-photo"${noPhoto}><span aria-hidden="true">▧</span><span>Vedi foto originale</span></button>
+      <button type="button" class="song-option-tile" data-action="song-add-mass"><span aria-hidden="true">✝+</span><span>Aggiungi a una Messa</span></button>
       <button type="button" class="song-option-tile" data-action="pdf-share"${noScore}><span aria-hidden="true">▤</span><span>Esporta PDF</span></button>
       <button type="button" class="song-option-tile" data-action="share-song"><span aria-hidden="true">⇧</span><span>Esporta brano</span></button>
       <button type="button" class="song-option-tile" data-action="ask-reparse-photo"${noPhoto}><span aria-hidden="true">◎</span><span>Riconosci di nuovo dalla fotografia</span></button>
@@ -3432,7 +3432,12 @@ function modalHTML(){const m=state.modal;
   </div></div>`;
  }
 
-  if(m.type==='photo-source'){
+  if(m.type==='song-add-mass'){
+ const song=currentSong();if(!song)return '';
+ const masses=store.masses.filter(x=>!x.celebratedAt);
+ return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true"><h2>Aggiungi a una Messa</h2><p>${escape(song.title)}</p><div style="display:grid;gap:8px">${masses.map(x=>`<button type="button" class="outline-btn" data-action="song-add-mass-confirm" data-mass="${escapeAttr(x.id)}">${escape(x.name)} · ${escape(massDateDisplay(x.date))}</button>`).join('')||'<p>Nessuna Messa programmata.</p>'}</div><div class="modal-actions"><button type="button" class="outline-btn" data-action="song-add-mass-back">Annulla</button></div></div></div>`;
+ }
+ if(m.type==='photo-source'){
   const song=currentSong();
   if(!song?.photoData)return '';
   return '<div class="modal-shade"><div class="modal-card photo-original-modal" role="dialog" aria-modal="true" aria-label="Foto originale dello spartito">'+
@@ -4062,6 +4067,19 @@ root.addEventListener('click',e=>{
   song.subtitle='Trascrizione fotografica · da verificare';song.verified=false;
   if(!saveStore(store)){Object.assign(song,previous);notify('Spazio insufficiente per salvare la partitura.');return;}
   state.ocrStatus='';state.page=0;render();notify('Partitura creata. Controlla gli accordi sulle sillabe.');return;
+ }
+ if(action==='song-add-mass'){
+ const song=currentSong();if(!song)return;
+ state.songMetaDraft={songId:song.id,title:root.querySelector('#songTitleEdit')?.value??song.title,author:root.querySelector('#songAuthorEdit')?.value??song.author,liturgicalRole:root.querySelector('#songLiturgicalRoleEdit')?.value??song.liturgicalRole};
+ state.modal={type:'song-add-mass'};render();return;
+ }
+ if(action==='song-add-mass-back'){state.modal={type:'song-options'};render();return;}
+ if(action==='song-add-mass-confirm'){
+ const song=currentSong(),mass=store.masses.find(x=>x.id===el.dataset.mass&&!x.celebratedAt);if(!song||!mass)return;
+ if((mass.items||[]).some(x=>x.songId===song.id)){notify('Il brano è già presente in questa Messa.');return;}
+ const previous=mass.items;mass.items=[...(previous||[]),{id:makeId(),songId:song.id,label:state.songMetaDraft?.liturgicalRole||song.liturgicalRole||'Canto',shift:state.shift}];
+ if(!saveStore(store)){mass.items=previous;notify('Impossibile aggiungere il brano.');return;}
+ state.modal={type:'song-options'};notify('Brano aggiunto alla Messa.');return;
  }
  if(action==='show-original-photo'){state.modal={type:'photo-source'};render();return;}
  if(action==='close-reader'){
