@@ -2550,7 +2550,7 @@
 input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]{font-size:16px!important}
 .modal-shade:has(.modal-card){top:var(--cantoria-keyboard-top,0px)!important;bottom:auto!important;height:var(--cantoria-visible-height,100dvh)!important;box-sizing:border-box!important;overflow:auto!important}
 .modal-shade .modal-card{max-height:calc(var(--cantoria-visible-height,100dvh) - 42px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))!important;overflow-y:auto!important;overscroll-behavior:contain}
-</style></head>
+</style><style id="cantoria-build89">.mass-flow-only{width:100%;display:block}.mass-flow-only .mass-song-tiles[hidden]{display:none!important}.mass-flow-only .mass-flow{width:100%;max-width:none;position:static;max-height:none}.mass-flow-only .mass-flow-list{max-height:none;overflow:visible}.mass-flow-only .mass-flow-step{width:100%}</style></head>
 <body>
   <div id="app"></div>
   <div id="print-sheet"></div>
@@ -2719,7 +2719,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:88};
+const releaseInfo={version:'1.1',build:89};
 const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
@@ -3031,7 +3031,7 @@ function massDetailHTML(){
   `<button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✓</span><span>Celebrata</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`:
   `<button class="primary-btn mass-tool" type="button" data-action="add-to-mass"><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" data-action="finish-mass"><span aria-hidden="true">✓</span><span>Segna celebrata</span></button><button class="outline-btn mass-tool" type="button" data-action="edit-mass-liturgical"><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" data-action="import-to-mass"><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`;
  return `<div class="mass-detail-tools" role="group" aria-label="Gestione Messa">${buttons}<button class="outline-btn mass-tool" type="button" data-action="toggle-mass-flow" aria-pressed="${visibleMassFlows.has(mass.id)}"><span aria-hidden="true">⇅</span><span>Scaletta</span></button></div><input type="file" id="massSongImportInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa brano nella Messa">
-  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-layout':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
+  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-only':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div ${visibleMassFlows.has(mass.id)?'hidden':''} class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
   const song=store.songs.find(x=>x.id===item.songId);
   const title=done?(item.archiveTitle||song?.title||'Canto non disponibile'):(song?.title||'Canto non disponibile');
   const used=!!item.usedAt;
