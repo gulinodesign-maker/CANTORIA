@@ -1,80 +1,31 @@
-name: Retry TestFlight publication until successful
-
-# Runs independently of the iOS workflow, so a cancelled or failed job
-# cannot permanently block the release. Scheduled runs may be delayed by GitHub.
+name: Retry TestFlight publication manually
+# No scheduled or completion-triggered retries: only the current main release
+# may be retried explicitly. The primary workflow cancels superseded runs.
 on:
-  workflow_run:
-    workflows:
-      - Cantoria TestFlight (automatic Apple signing)
-    types:
-      - completed
-  schedule:
-    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
-
 permissions:
   actions: write
   contents: read
-
 concurrency:
   group: cantoria-testflight-publication-watchdog
-  cancel-in-progress: false
-
+  cancel-in-progress: true
 jobs:
   retry-if-needed:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      # React to failures even when GitHub's cron scheduler is delayed.
-      # A short cooldown avoids an expensive immediate retry loop on macOS.
-      - name: Cooldown after a failed publication
-        if: ${{ github.event_name == 'workflow_run' }}
-        run: sleep 600
-
-      - name: Check latest main commit and retry unfinished TestFlight publication
-        uses: actions/github-script@v7
+      - uses: actions/github-script@v7
         with:
           script: |
-            const { owner, repo } = context.repo;
-            const branch = 'main';
-            const workflow_id = 'ios-testflight-auto.yml';
-            const { data: main } = await github.rest.repos.getBranch({
-              owner, repo, branch
-            });
-            const sha = main.commit.sha;
-
-            // Check enough pages to find previous attempts, even after
-            // many retries. Only a successful upload for the current
-            // commit means that retries should stop.
-            const allRuns = [];
-            for (let page = 1; page <= 10; page++) {
-              const { data } = await github.rest.actions.listWorkflowRuns({
-                owner, repo, workflow_id, branch, per_page: 100, page
-              });
-              allRuns.push(...data.workflow_runs);
-              if (data.workflow_runs.length < 100) break;
+            const {owner,repo}=context.repo;
+            const workflow_id='ios-testflight-auto.yml';
+            const {data:main}=await github.rest.repos.getBranch({owner,repo,branch:'main'});
+            const sha=main.commit.sha;
+            const runs=await github.paginate(github.rest.actions.listWorkflowRuns,{owner,repo,workflow_id,branch:'main',per_page:100});
+            for(const run of runs){
+              if(run.head_sha!==sha && run.status!=='completed'){
+                try {await github.rest.actions.cancelWorkflowRun({owner,repo,run_id:run.id});}
+                catch(e){if(e.status!==409)throw e;}
+              }
             }
-            const attempts = allRuns.filter(run => run.head_sha === sha);
-            if (attempts.some(run => run.status === 'completed' &&
-                                   run.conclusion === 'success')) {
-              core.info('TestFlight upload already succeeded for ' + sha);
-              return;
-            }
-
-            // Never start a second TestFlight publish while another attempt
-            // is queued or running. A duplicate publication can cancel a
-            // healthy simulator/archive build before the Apple upload begins.
-            // A genuinely stuck run is restarted explicitly by a new main
-            // commit (which replaces the previous run via auto workflow
-            // concurrency) rather than overlapping the existing upload.
-            const active = attempts.filter(run => run.status !== 'completed');
-            if (active.length > 0) {
-              core.info('Existing TestFlight publication is queued or running; ' +
-                        'will not launch a concurrent retry');
-              return;
-            }
-
-            core.info('Retry TestFlight upload for main commit ' + sha);
-            await github.rest.actions.createWorkflowDispatch({
-              owner, repo, workflow_id, ref: branch
-            });
+            if(runs.some(r=>r.head_sha===sha&&(r.status!=='completed'||r.conclusion==='success')))return;
+            await github.rest.actions.createWorkflowDispatch({owner,repo,workflow_id,ref:'main'});
