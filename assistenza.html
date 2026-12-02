@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistenza Cantoria</title>
+<meta name="description" content="Assistenza per Cantoria su iPhone e iPad. Consulta le risposte rapide e segnala eventuali problemi.">
+<meta name="theme-color" content="#183c2e">
+<style>
+:root{color-scheme:light;--green:#183c2e;--gold:#e5bf71;--paper:#fbf6ed;--ink:#252722;--muted:#4e584f;--line:#ded5c4}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.6 system-ui,sans-serif}
+.wrap{width:min(100% - 2.5rem,46rem);margin-inline:auto}
+header{background:var(--green);color:var(--paper);padding:clamp(2rem,7vw,4.5rem) 0}
+.brand{color:var(--gold);font-size:.875rem;letter-spacing:.15em;font-weight:700;text-transform:uppercase}
+h1,h2{font-family:Georgia,serif;line-height:1.15}
+h1{font-size:clamp(2.4rem,7vw,4.2rem);margin:.4rem 0} header p{margin:0;max-width:37rem}
+main{padding:2rem 0 3rem} section{margin-bottom:2rem}
+h2{font-size:1.7rem;margin:0 0 .75rem}p{margin:0 0 .85rem}
+a{color:var(--green);text-underline-offset:.18em} a:focus-visible,summary:focus-visible{outline:2px solid #9a5700;outline-offset:3px}
+.button{display:inline-block;background:var(--green);color:#fff;padding:.65rem 1rem;border-radius:.45rem;text-decoration:none;font-weight:700}
+.note{color:var(--muted);font-size:.95rem;margin-top:.7rem}
+details{border-top:1px solid var(--line);padding:.75rem 0}details:last-child{border-bottom:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer}details p{margin:.65rem 0 0}
+footer{padding:1.25rem 0;border-top:1px solid var(--line);color:var(--muted)}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="brand">✝ Cantoria</div><h1>Assistenza Cantoria</h1><p>Aiuto per l’app su iPhone e iPad.</p></div></header>
+<main class="wrap">
+<section aria-labelledby="contatti">
+<h2 id="contatti">Contatta lo sviluppatore</h2>
+<p>Per segnalare un problema o chiedere aiuto, apri una segnalazione nel repository ufficiale di Cantoria. Indica il modello del dispositivo, la versione dell’app (la trovi in Impostazioni) e i passaggi per riprodurre il problema.</p>
+<a class="button" href="https://github.com/gulinodesign-maker/CANTORIA/issues/new">Apri una segnalazione su GitHub</a>
+<p class="note">Serve un account GitHub. Le segnalazioni sono pubbliche: non inserire dati personali, backup o spartiti riservati.</p>
+</section>
+<section aria-labelledby="domande">
+<h2 id="domande">Risposte rapide</h2>
+<details><summary>Come collego una tastiera MIDI?</summary><p>Collega una tastiera USB MIDI compatibile al dispositivo, usando un adattatore se necessario. Apri Impostazioni in Cantoria e controlla lo stato alla voce Tastiera USB MIDI. Poi apri un brano e tocca Play MIDI.</p></details>
+<details><summary>Posso usare Cantoria senza tastiera?</summary><p>Sì. Puoi usare la Biblioteca, leggere gli spartiti e preparare la scaletta della Messa. La tastiera USB MIDI serve per seguire gli accordi mentre suoni.</p></details>
+<details><summary>Come salvo una copia di brani e Messe?</summary><p>In Cantoria, apri Impostazioni → Dati e salvataggi → Esporta backup. Conserva il file per poterlo usare con Ripristina backup.</p></details>
+</section>
+</main>
+<footer><div class="wrap">Cantoria · <a href="https://github.com/gulinodesign-maker/CANTORIA">Repository GitHub</a></div></footer>
+</body>
+</html>
