@@ -2615,13 +2615,18 @@ function normalizedSong(song) {
   return clone;
 }
 
+function songNeedsPhotoReview(song) {
+  const localPhoto = song?.acquisitionOrigin === 'photo' ||
+    (!song?.acquisitionOrigin && (song?.source === 'Foto originale' || song?.id === 'benedetto-demo'));
+  return Boolean(localPhoto && song.verified !== true);
+}
 function chordLineCount(song) {
   return (song.sections || []).reduce((sum, sec) => sum + (sec.lines || []).reduce((n, ln) => n + (ln.anchors || []).length, 0), 0);
 }
 // Demo content transcribed by hand from the user's screenshot. Anchor positions REQUIRE human verification.
 const DEMO_SONGS = [
   {
-    id: 'benedetto-demo', title: 'Benedetto sei Signore', subtitle: 'Canto di lode', key: 'SOL', source: 'Demo da fotografia', verified: false,
+    id: 'benedetto-demo', title: 'Benedetto sei Signore', subtitle: 'Canto di lode', key: 'SOL', source: 'Demo da fotografia', acquisitionOrigin: 'photo', verified: false,
     sections: [
       { id: 'intro', kind: 'intro', name: 'INTRO', lines: [], chordsOnly: ['SOL', 'DO', 'LA-', 'RE'] },
       { id: 'strofa', kind: 'verse', name: 'STROFA', lines: [
@@ -2712,14 +2717,14 @@ function importSongFile(text){
   if(!sec||typeof sec!=='object'||!Array.isArray(sec.lines)||sec.lines.length>500)throw new Error('Sezione non valida');
   for(const line of sec.lines){if(!line||typeof line.marked!=='string'||!Array.isArray(line.anchors))throw new Error('Riga musicale non valida');const count=parseSyllables(line.marked).filter(t=>!t.space).length;if(line.anchors.some(a=>!a||!Number.isInteger(a.slot)||a.slot<0||a.slot>=count||typeof a.chord!=='string'))throw new Error('Accordi o ancoraggi non validi');}
  }
- const imported=normalizedSong({...song,id:makeId(),title:song.title.trim()});refreshDetectedKey(imported);
+ const imported=normalizedSong({...song,id:makeId(),title:song.title.trim(),acquisitionOrigin:'import'});refreshDetectedKey(imported);
  store.songs.unshift(imported);persist();return imported;
 }
 function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`; }
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:89};
+const releaseInfo={version:'1.1',build:90};
 const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
@@ -2886,7 +2891,7 @@ function readerHTML(){
  return `<div class="reader-layer ${horizontal?'reader-landscape':'reader-portrait'}" id="readerLayer" data-song="${escapeAttr(song.id)}" style="--reader-font:${font.toFixed(1)}px">
  <header class="reader-toolbar">${backCornerHTML('close-reader')}<button type="button" class="reader-independent-back" data-action="close-reader" aria-label="Torna indietro" title="Torna indietro">‹</button>
  
- <div class="reader-title" title="${escapeAttr(song.title)}"><div class="reader-title-line"><strong>${escape(song.title)}</strong></div><small id="readerVerification">${horizontal?(state.page+1)+' / '+pages.length:''}${song.verified?'':' · DA VERIFICARE'}</small><small id="audioFollowStatus" class="reader-follow-status" hidden></small></div>
+ <div class="reader-title" title="${escapeAttr(song.title)}"><div class="reader-title-line"><strong>${escape(song.title)}</strong></div><small id="readerVerification">${horizontal?(state.page+1)+' / '+pages.length:''}</small><small id="audioFollowStatus" class="reader-follow-status" hidden></small></div>
  <div class="reader-toolbar-right">
  <button class="reader-follow-btn" type="button" data-action="follow-source" title="Play MIDI" aria-label="Play MIDI">▶</button>
  <button class="reader-menu-btn" type="button" data-action="song-options" title="Impostazioni brano" aria-label="Impostazioni brano">☰</button>${homeTopbarButtonHTML()}
@@ -3140,13 +3145,13 @@ async function recognizePhotoText(replaceExisting=false){
    if(replaceExisting){
     const song=currentSong();
     if(song?.photoData){
-     const old={sections:song.sections,ocrText:song.ocrText,geometryDiagnostics:song.geometryDiagnostics,title:song.title,author:song.author,photoParserVersion:song.photoParserVersion,verified:song.verified,key:song.key};
+     const old={sections:song.sections,ocrText:song.ocrText,geometryDiagnostics:song.geometryDiagnostics,title:song.title,author:song.author,photoParserVersion:song.photoParserVersion,verified:song.verified,key:song.key,acquisitionOrigin:song.acquisitionOrigin};
      song.sections=structuredClone(state.geometryDraft.sections);
      refreshDetectedKey(song);
      song.ocrText=state.ocrText;
      song.geometryDiagnostics=structuredClone(diag);
      if(diag.refrainInferredFromRepeats&&/^Canto fotografato/i.test(song.title||''))song.title=diag.suggestedTitle;
-     song.photoParserVersion=6;song.verified=false;
+     song.photoParserVersion=6;song.acquisitionOrigin='photo';song.verified=false;
      if(!saveStore(store)){Object.assign(song,old);state.ocrStatus='Memoria insufficiente.';}
      else state.ocrStatus='Partitura ricalcolata. Verifica gli accordi nelle impostazioni.';
     }
@@ -3372,7 +3377,7 @@ function modalHTML(){const m=state.modal;
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
@@ -3409,7 +3414,8 @@ function modalHTML(){const m=state.modal;
   const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:{songId:song.id,title:song.title||'',author:song.author||'',liturgicalRole:song.liturgicalRole||''};
   return `<div class="modal-shade"><div class="modal-card song-options song-options-compact" role="dialog" aria-modal="true" aria-label="Impostazioni brano">
     <div class="song-options-header"><h2>Impostazioni brano</h2><button type="button" class="song-close" data-action="close-modal" aria-label="Chiudi">×</button></div>
-    <div class="song-transport" aria-label="Tonalità e trasporto"><button type="button" class="song-transport-btn" data-action="shift-down" aria-label="Abbassa di un semitono">−</button><button type="button" class="song-transport-key" data-action="reset-shift" aria-label="Tonalità attuale, tocca per azzerare il trasporto"><strong>${escape(describeTonality(song,state.shift))}</strong><small>${song.keySource==='manual'?'Impostata manualmente':song.keySource==='auto-harmony'?'Proposta · da verificare':'Da verificare'} · ${state.shift>0?'+':''}${state.shift}</small></button><button type="button" class="song-transport-btn" data-action="shift-up" aria-label="Alza di un semitono">+</button></div>
+    <div class="song-transport" aria-label="Tonalità e trasporto"><button type="button" class="song-transport-btn" data-action="shift-down" aria-label="Abbassa di un semitono">−</button><button type="button" class="song-transport-key" data-action="reset-shift" aria-label="Tonalità attuale, tocca per azzerare il trasporto"><strong>${escape(describeTonality(song,state.shift))}</strong><small>${song.keySource==='manual'?'Impostata manualmente':song.keySource==='auto-harmony'?'Proposta automatica':'Tonalità del brano'} · ${state.shift>0?'+':''}${state.shift}</small></button><button type="button" class="song-transport-btn" data-action="shift-up" aria-label="Alza di un semitono">+</button></div>
+    ${songNeedsPhotoReview(song)?`<p class="editor-note" id="songPhotoReview">${hasScore?'Acquisito da foto: testo e accordi da verificare sullo spartito originale.':'Foto originale: la partitura non è ancora stata trascritta.'}</p>`:''}
     <div class="song-meta-edit" role="group" aria-label="Titolo e autore del brano">
       <div class="song-meta-field"><input id="songTitleEdit" name="title" aria-label="Titolo del brano" type="text" maxlength="160" required autocomplete="off" value="${escapeAttr(draft.title)}" placeholder="Titolo del brano"></div>
       <div class="song-meta-field"><input id="songAuthorEdit" name="author" aria-label="Autore o compositore" type="text" maxlength="160" autocomplete="off" value="${escapeAttr(draft.author)}" placeholder="Autore / compositore"></div>
@@ -3923,8 +3929,7 @@ function makeCantoriaPdf(song,shift=0){
       chordOnly(section.chordRows[i],section.chordRowsGeometry?.[i],i);
     y-=3;
   }
-  if(!song.verified){ensure(33);ptext('Trascrizione da verificare con lo spartito originale.',LEFT,y,9,'F1','0.51 0.33 0.26');}
-  if(commands.length)pages.push(commands.join('\n'));
+   if(commands.length)pages.push(commands.join('\n'));
   const objects=[null];
   const add=s=>(objects.push(s),objects.length-1);
   add('<< /Type /Catalog /Pages 2 0 R >>');
@@ -4060,11 +4065,11 @@ root.addEventListener('click',e=>{
   let sections;
   try{sections=photoSectionsFromText(state.ocrText);}
   catch(err){notify(err.message);return;}
-  const previous={sections:song.sections,ocrText:song.ocrText,subtitle:song.subtitle,verified:song.verified,geometryDiagnostics:song.geometryDiagnostics,key:song.key};
+  const previous={sections:song.sections,ocrText:song.ocrText,subtitle:song.subtitle,verified:song.verified,geometryDiagnostics:song.geometryDiagnostics,key:song.key,photoParserVersion:song.photoParserVersion,acquisitionOrigin:song.acquisitionOrigin};
   song.sections=sections;refreshDetectedKey(song);song.ocrText=state.ocrText.trim().slice(0,20000);
   song.geometryDiagnostics=structuredClone(state.geometryDraft.diagnostics);
   song.photoParserVersion=6;
-  song.subtitle='Trascrizione fotografica · da verificare';song.verified=false;
+  song.subtitle='Trascrizione fotografica';song.acquisitionOrigin='photo';song.verified=false;
   if(!saveStore(store)){Object.assign(song,previous);notify('Spazio insufficiente per salvare la partitura.');return;}
   state.ocrStatus='';state.page=0;render();notify('Partitura creata. Controlla gli accordi sulle sillabe.');return;
  }
@@ -4277,8 +4282,8 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
   const title=String(f.get('photoSongTitle')||state.photoTitle||'').trim()||suggested||
     ('Canto fotografato · '+new Date().toLocaleDateString('it-IT'));
   const author=String(f.get('photoSongAuthor')||state.photoAuthor||'').trim().slice(0,160);
-  const song={id:makeId(),title,author,subtitle:mode==='score'?'Trascrizione fotografica · da verificare':'Bozza fotografica',
-    key:inferSongKey({sections}),keySource:'auto-harmony',source:'Foto originale',photoData:state.photoURL,ocrText:scanned,verified:false,sections,liturgicalRole:String(f.get('photoSongLiturgicalRole')||'').trim().slice(0,90),
+  const song={id:makeId(),title,author,subtitle:mode==='score'?'Trascrizione fotografica':'Bozza fotografica',
+    key:inferSongKey({sections}),keySource:'auto-harmony',source:'Foto originale',acquisitionOrigin:'photo',photoData:state.photoURL,ocrText:scanned,verified:false,sections,liturgicalRole:String(f.get('photoSongLiturgicalRole')||'').trim().slice(0,90),
     geometryDiagnostics:mode==='score'?structuredClone(state.geometryDraft.diagnostics):null,
     photoParserVersion:mode==='score'?6:0};
   refreshDetectedKey(song);

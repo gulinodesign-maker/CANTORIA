@@ -53,3 +53,5 @@ for(const token of ["if(action==='delete-lyric-syllable'||action==='delete-lyric
  "if(!saveStore(store)){sec.lines=previous;"])assert.ok(handlers.includes(token),token);
 assert.ok(html.includes('/* CANTORIA 1.1 (29)'));
 console.log('PASS: remove syllable or whole word, reindex chords, remove empty line, confirm and rollback.');
+
+require('./test-song-photo-review.js');
