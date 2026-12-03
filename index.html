@@ -2624,39 +2624,8 @@ function chordLineCount(song) {
   return (song.sections || []).reduce((sum, sec) => sum + (sec.lines || []).reduce((n, ln) => n + (ln.anchors || []).length, 0), 0);
 }
 // Demo content transcribed by hand from the user's screenshot. Anchor positions REQUIRE human verification.
-const DEMO_SONGS = [
-  {
-    id: 'benedetto-demo', title: 'Benedetto sei Signore', subtitle: 'Canto di lode', key: 'SOL', source: 'Demo da fotografia', acquisitionOrigin: 'photo', verified: false,
-    sections: [
-      { id: 'intro', kind: 'intro', name: 'INTRO', lines: [], chordsOnly: ['SOL', 'DO', 'LA-', 'RE'] },
-      { id: 'strofa', kind: 'verse', name: 'STROFA', lines: [
-        { marked: 'Be|ne|det|to sei Si|gno|re,', anchors: [{ slot: 2, chord: 'SOL2' }, { slot: 6, chord: 'SOL' }] },
-        { marked: 'Re di pa|ce e di vit|to|ria,', anchors: [{ slot: 2, chord: 'DO' }] },
-        { marked: 'sei ve|nu|to in mez|zo a noi,', anchors: [{ slot: 2, chord: 'LA-' }] },
-        { marked: 'mi|te ed u|mi|le di cuo|re.', anchors: [{ slot: 2, chord: 'RE4' }, { slot: 5, chord: 'RE' }] },
-        { marked: 'Buon ma|e|stro ci hai in|se|gna|to', anchors: [{ slot: 1, chord: 'SOL2' }, { slot: 6, chord: 'SOL' }] },
-        { marked: 'ad a|ma – re,', anchors: [{ slot: 2, chord: 'RE' }, { slot: 4, chord: 'DO' }] },
-        { marked: 'que|sto po|po|lo ti e|le|va', anchors: [{ slot: 0, chord: 'MI' }, { slot: 2, chord: 'LA-' }] },
-        { marked: 'la sua lo – de.', anchors: [{ slot: 2, chord: 'RE4' }, { slot: 3, chord: 'RE7' }] }
-      ] },
-      { id: 'ritornello', kind: 'chorus', name: 'RITORNELLO', lines: [
-        { marked: 'A te can|tia|mo Cri|sto Re', anchors: [{ slot: 0, chord: 'DO' }, { slot: 3, chord: 'SOL' }] },
-        { marked: 'del|l’u|ni|ver – so,', anchors: [{ slot: 3, chord: 'RE' }, { slot: 5, chord: 'DO' }] },
-        { marked: 'tu di|vi|no Re|den|to|re', anchors: [{ slot: 0, chord: 'SI-7' }, { slot: 2, chord: 'LA-' }, { slot: 6, chord: 'DO' }] },
-        { marked: 'vie|ni a di|mo|ra|re in noi.', anchors: [{ slot: 3, chord: 'RE4' }, { slot: 8, chord: 'RE' }] },
-        { marked: 'Ti pro|cla|mia|mo Cri|sto Re', anchors: [{ slot: 0, chord: 'SI7' }, { slot: 3, chord: 'MI-7' }] },
-        { marked: 'del|l’u|ni|ver – so,', anchors: [{ slot: 3, chord: 'RE' }, { slot: 5, chord: 'DO' }] },
-        { marked: 'la tua lu|ce ri|splen|de su di noi.', anchors: [{ slot: 0, chord: 'SOL' }, { slot: 2, chord: 'LA-7' }, { slot: 5, chord: 'RE' }, { slot: 9, chord: 'SOL' }] }
-      ] },
-      { id: 'finale', kind: 'outro', name: 'ACCORDI FINALI', lines: [], chordRows: [ ['RE', 'DO', 'MI7'], ['LA-7', 'DO'], ['RE4', 'RE'] ] }
-    ]
-  }
-];
-const DEFAULT_MASSES = [
-  { id: 'messa-demo', name: 'Messa di domenica · Esempio', date: '', items: [{ id: 'slot-demo', songId: 'benedetto-demo', label: 'Canto d’ingresso', shift: 0 }] }
-];
 const KEY = 'cantoria-v1-local';
-function seed() { return { songs: structuredClone(DEMO_SONGS), masses: structuredClone(DEFAULT_MASSES), created: new Date().toISOString() }; }
+function seed() { return { songs: [], masses: [], created: new Date().toISOString() }; }
 function loadStore() {
   try { const raw = localStorage.getItem(KEY); if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed.songs) && Array.isArray(parsed.masses)) {
     let changed=false;
@@ -2724,7 +2693,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:90};
+const releaseInfo={version:'1.1',build:91};
 const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
@@ -3224,6 +3193,7 @@ function settingsHTML(){
  </div>
  <div class="panel"><h3>Tastiera USB MIDI</h3><p>Collega una tastiera USB MIDI all'iPhone o all'iPad. La separazione tra accompagnamento e melodia viene calcolata automaticamente.</p><div class="midi-connection-line"><span id="midiConnectionLed" class="midi-connection-led" role="img" aria-label="MIDI disconnesso"></span><span id="midiConnectionStatus" role="status">Ricerca tastiera MIDI…</span></div><p>Tieni premuto un pulsante dell'app per associarlo a un tasto fisico MIDI.</p><label for="midiTolerance">Tolleranza riconoscimento MIDI</label><input id="midiTolerance" type="range" min="0" max="100" value="${window.CantoriaMIDIFollow?.tolerance??35}" oninput="window.CantoriaMIDIFollow?.setTolerance(this.value);document.getElementById('midiToleranceLabel').textContent=followToleranceLabel(this.value)" style="width:100%"><p id="midiToleranceLabel">${followToleranceLabel(window.CantoriaMIDIFollow?.tolerance??35)}</p></div>
  <div class="panel"><h3>Dati e salvataggi</h3><p>Conserva una copia dei brani e delle Messe nell’app File. I dati restano sul dispositivo finché non ripristini un backup.</p><div class="settings-backup-actions"><button type="button" class="outline-btn" data-action="backup">Esporta backup</button><label class="outline-btn settings-restore-btn" for="backupInput">Ripristina backup<input type="file" id="backupInput" accept=".json,application/json" class="visually-hidden-file" aria-label="Seleziona il backup JSON"></label></div></div>
+ <div class="panel"><h3>Privacy</h3><p><a href="https://gulinodesign-maker.github.io/CANTORIA/privacy.html" target="_blank" rel="noopener noreferrer">Informativa sulla privacy</a></p></div>
  <div class="panel"><h3>Ultimo aggiornamento</h3><p aria-label="Build corrente">Versione ${escape(releaseInfo.version)} · Build ${releaseInfo.build}</p><button type="button" class="outline-btn" data-action="show-release-notes">Novità dell'ultima versione</button></div>
  </div>`;}
 function appHTML(){
@@ -3377,7 +3347,7 @@ function modalHTML(){const m=state.modal;
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
