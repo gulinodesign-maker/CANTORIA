@@ -2693,7 +2693,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.1',build:91};
+const releaseInfo={version:'1.2',build:92};
 const visibleMassFlows=new Set();
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
@@ -2901,7 +2901,7 @@ function headerHTML(){
   </header>`;
  }
  const titles={library:'Biblioteca',masses:'Messe',capture:'Acquisisci un canto',settings:'Impostazioni'};
- const buildLabel=Number.isInteger(releaseInfo.build)?'Versione '+escape(releaseInfo.version)+' ('+releaseInfo.build+')':'Versione 1.1';
+ const buildLabel=Number.isInteger(releaseInfo.build)?'Versione '+escape(releaseInfo.version)+' ('+releaseInfo.build+')':'Versione 1.2';
  const sub=state.view==='settings'?`<small class="header-build">${buildLabel}</small>`:'';
  const right='<span class="topbar-right-spacer" aria-hidden="true"></span>';
  return `<header class="topbar topbar-section topbar-standard${state.view==='masses'?' topbar-masses':''}">${backCornerHTML('home')}${homeTopbarButtonHTML()}<strong class="header-section-title">${titles[state.view]||'Cantoria'}${sub}</strong>${right}</header>`;
@@ -4584,7 +4584,7 @@ render();
 fetch('./release.json',{cache:'no-store'}).then(async response=>{
  if(!response.ok)throw new Error('release.json unavailable');
  const info=await response.json();
- if(info.version!=='1.1'||!Number.isSafeInteger(info.build)||info.build<1)throw new Error('Invalid release info');
+ if(info.version!=='1.2'||!Number.isSafeInteger(info.build)||info.build<1)throw new Error('Invalid release info');
  releaseInfo.version=info.version;releaseInfo.build=info.build;
  if(!state.songId)render();
 }).catch(err=>console.warn('Impossibile leggere la build:',err));
