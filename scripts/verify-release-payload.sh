@@ -17,7 +17,7 @@ if [[ -z "$latest" || "$sha" != "$latest" ]]; then
 fi
 version="$(node -p "require('./release.json').version")"
 build="$(node -p "require('./release.json').build")"
-if [[ "$version" != "1.1" || ! "$build" =~ ^[1-9][0-9]*$ ]]; then
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ || ! "$build" =~ ^[1-9][0-9]*$ ]]; then
   echo "::error::Invalid marketing version/build: $version ($build)" >&2
   exit 1
 fi
