@@ -2709,7 +2709,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:94};
+const releaseInfo={version:'1.3',build:95};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
@@ -3015,8 +3015,96 @@ function massFlow(mass){
 function massFlowIndex(mass,steps){if(mass.celebratedAt)return steps.length;const i=steps.findIndex(x=>x.id===mass.flowStep);return i<0?0:i;}
 function massFlowHTML(mass){const steps=massFlow(mass),index=massFlowIndex(mass,steps);return `<aside class="mass-flow" aria-label="Sequenza della celebrazione"><div class="mass-flow-controls"><button type="button" data-action="mass-flow-prev" aria-label="Fase precedente" ${index===0||mass.celebratedAt?'disabled':''}>↑</button><button type="button" data-action="mass-flow-next" aria-label="Fase successiva" ${index>=steps.length-1||mass.celebratedAt?'disabled':''}>↓</button></div><div class="mass-flow-list">${steps.map((step,i)=>`${i?`<div class="mass-flow-arrow ${i<=index?'past':''}" aria-hidden="true">↓</div>`:''}<button type="button" class="mass-flow-step ${step.item?'musical':''} ${i<index?'past':i===index?'current':''}" ${i===index?'aria-current="step"':''} data-action="mass-flow-select" data-step="${escapeAttr(step.id)}" >${step.item?'♫ ':''}${escape(step.title)}</button>`).join('')}</div></aside>`;}
 const flowDescriptions={start:'La comunità si raduna per celebrare.',entrance:'Processione e canto di ingresso.',greeting:'Il celebrante introduce la celebrazione.',penitential:'Invocazione della misericordia di Dio.',gloria:'Inno di lode.',collect:'Preghiera propria della celebrazione.',reading1:'Prima proclamazione della Parola.',psalm:'Risposta orante alla prima lettura.',reading2:'Seconda proclamazione della Parola, quando prevista.',alleluia:'Acclamazione prima del Vangelo.',acclamation:'Acclamazione prima del Vangelo.',gospel:'Proclamazione del Vangelo del giorno.',homily:'Riflessione del celebrante sulle letture.',creed:'Professione di fede, quando prevista.',prayers:'Intenzioni di preghiera della comunità.',offertory:'Presentazione del pane e del vino.',father:'Padre nostro, che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, sia fatta la tua volontà, come in cielo così in terra. Dacci oggi il nostro pane quotidiano, e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male.',peace:'Invito alla pace.',eucharist:'Preghiera eucaristica e consacrazione.',communion:'Distribuzione della Comunione.',thanks:'Silenzio e ringraziamento.',blessing:'Benedizione conclusiva.'};
+// Separate durable archive. Dates are indexed by rite; texts may be reused across dates.
+const ARCHIVE_MAX_BYTES=40*1024*1024;
+let litArchive=null, archiveBusy=false, archiveMessage='';
+function validateLitArchive(data){
+ const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+ if(!object(data)||data.format!=='cantoria-liturgical-archive'||data.formatVersion!==1||
+ !['version','source','rights'].every(k=>typeof data[k]==='string'&&data[k].trim()&&data[k].length<=1000)||
+ !object(data.days)||!object(data.celebrations))throw new Error('Archivio o metadati dei diritti non validi.');
+ const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
+ const ids=new Set(['start','entrance','greeting','penitential','gloria','collect','reading1','psalm','reading2','alleluia','acclamation','gospel','homily','after-gospel','creed','prayers','offertory','offer-prayer','preface','sanctus','eucharist','memorial','doxology','father','fraction','peace','agnus','communion','thanks','postcommunion','blessing','final','end']);
+ const celebrations=Object.create(null),days=Object.create(null);
+ for(const [key,entry] of Object.entries(data.celebrations)){
+  if(!/^[a-zA-Z0-9._:-]{1,120}$/.test(key)||!object(entry))throw new Error('Celebrazione non valida.');
+  const texts=Object.create(null);
+  for(const [id,value] of Object.entries(entry)){
+   if(!ids.has(id)||typeof value!=='string'||!value.trim()||value.length>100000)throw new Error('Testo liturgico non valido: '+id);
+   texts[id]=value.trim();
+  }
+  if(!Object.keys(texts).length)throw new Error('Celebrazione senza testi.');
+  celebrations[key]=texts;
+ }
+ for(const [key,id] of Object.entries(data.days)){
+  const [date,rite,...extra]=key.split('|');
+  if(extra.length||!validDate(date)||!['roman','ambrosian'].includes(rite)||typeof id!=='string'||!Object.hasOwn(celebrations,id))throw new Error('Calendario o collegamento non valido.');
+  days[key]=id;
+ }
+ if(!Object.keys(days).length)throw new Error('Archivio senza date.');
+ return {format:data.format,formatVersion:1,version:data.version,source:data.source,rights:data.rights,days,celebrations};
+}
+function archivedFlowText(archive,date,rite,id){
+ if(!archive||!date)return '';
+ const day=archive.days[date+'|'+rite];
+ return day&&Object.hasOwn(archive.celebrations,day)&&Object.hasOwn(archive.celebrations[day],id)?archive.celebrations[day][id]:'';
+}
+function archiveDB(){return new Promise((resolve,reject)=>{
+ const request=indexedDB.open('cantoria-liturgical-archive',1);
+ request.onupgradeneeded=()=>request.result.createObjectStore('archive');
+ request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+ request.onblocked=()=>reject(new Error('Archivio occupato.'));
+});}
+async function archiveStorage(mode,value){
+ const db=await archiveDB();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction('archive',mode),store=tx.objectStore('archive');
+  const req=mode==='readonly'?store.get('active'):store.put(value,'active');
+  let result;req.onsuccess=()=>{result=req.result;};
+  tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Salvataggio interrotto.'));
+ });}finally{db.close();}
+}
+async function installLitArchive(raw){
+ if(raw.size>ARCHIVE_MAX_BYTES)throw new Error('Archivio superiore a 40 MB.');
+ const data=validateLitArchive(JSON.parse(await raw.text()));
+ await archiveStorage('readwrite',data);litArchive=data;
+ archiveMessage='Archivio salvato. I testi delle date incluse sono disponibili offline.';
+}
+async function runArchiveImport(work){
+ if(archiveBusy)return;archiveBusy=true;archiveMessage='Download o importazione in corso…';if(state.view==='settings')render();
+ try{await work();}catch(err){archiveMessage='Operazione non riuscita: '+(err?.message||'errore sconosciuto')+'. L’archivio precedente resta disponibile.';}
+ finally{archiveBusy=false;if(!state.songId&&(!flowReaderId&&state.view==='settings'||flowReaderId))render();}
+}
+async function downloadLitArchive(url){
+ const u=new URL(url);
+ if(u.protocol!=='https:'||u.username||u.password)throw new Error('Serve un indirizzo HTTPS valido.');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);
+ try{
+  const res=await fetch(u.href,{cache:'no-store',credentials:'omit',signal:controller.signal});
+  if(!res.ok)throw new Error('Server: HTTP '+res.status);
+  if(Number(res.headers.get('content-length'))>ARCHIVE_MAX_BYTES)throw new Error('Archivio superiore a 40 MB.');
+  if(!res.body){await installLitArchive(await res.blob());return;}
+  const reader=res.body.getReader(),chunks=[];let total=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>ARCHIVE_MAX_BYTES){await reader.cancel();throw new Error('Archivio superiore a 40 MB.');}chunks.push(value);}}
+  finally{reader.releaseLock();}
+  await installLitArchive(new Blob(chunks,{type:'application/json'}));
+ }finally{clearTimeout(timer);}
+}
+function archiveSettingsHTML(){
+ const keys=litArchive?Object.keys(litArchive.days).sort():[];
+ const rites=litArchive?[...new Set(keys.map(k=>k.split('|')[1]))].map(r=>r==='roman'?'Romano':'Ambrosiano').join(', '):'';
+ return '<div class="panel"><h3>Archivio liturgico</h3><p>Scarica una sola volta un archivio autorizzato per consultare i testi nel GRAFCET anche senza Internet.</p>'+
+ (litArchive?'<p><strong>Archivio disponibile offline</strong><br>Versione '+escape(litArchive.version)+' · '+keys.length+' date/riti<br>'+escape(keys[0].split('|')[0])+' – '+escape(keys[keys.length-1].split('|')[0])+'<br>Riti: '+escape(rites)+'<br>Fonte: '+escape(litArchive.source)+'<br>Diritti: '+escape(litArchive.rights)+'</p>':'<p>Nessun archivio installato. Una fonte ufficiale autorizzata non è ancora configurata.</p>')+
+ '<label for="litArchiveURL">Indirizzo HTTPS dell’archivio autorizzato (JSON)</label><input id="litArchiveURL" type="url" autocomplete="off" placeholder="https://…" style="width:100%" value="'+escapeAttr(archiveURL())+'">'+
+ '<button type="button" class="primary-btn" data-action="lit-archive-download" '+(archiveBusy?'disabled':'')+'>'+(litArchive?'Aggiorna archivio':'Scarica archivio completo')+'</button> '+
+ '<label class="outline-btn" for="litArchiveFile">Importa archivio JSON<input class="visually-hidden-file" id="litArchiveFile" type="file" accept=".json,application/json" '+(archiveBusy?'disabled':'')+'></label>'+
+ '<p role="status">'+escape(archiveMessage)+'</p><p><small>La copertura dipende dalle date e dai riti contenuti nel file. I testi inseriti manualmente hanno precedenza.</small></p></div>';
+}
+function archiveURL(){try{return localStorage.getItem('cantoria-liturgical-archive-url')||'';}catch{return '';}}
+async function loadLitArchive(){try{const saved=await archiveStorage('readonly');if(saved&&!archiveBusy)litArchive=validateLitArchive(saved);}catch(err){archiveMessage='Archivio locale non leggibile.';}if(!state.songId&&(state.view==='settings'||flowReaderId))render();}
+
 function flowTextKey(mass,id){return (mass.date||mass.id)+'|'+liturgicalRite+'|'+id;}
-function flowReaderHTML(){const mass=currentMass();if(!mass)return '';const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),step=steps[i];if(!step)return '';const text=store.flowTexts?.[flowTextKey(mass,step.id)]||'';return `<section id="flowReader" role="dialog" aria-modal="true" aria-label="${escapeAttr(step.title)}" style="position:fixed;inset:0;z-index:1000;background:var(--ivory);color:var(--forest);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 12px);touch-action:pan-y"><div style="display:flex;align-items:center;gap:12px"><button class="primary-btn" data-action="flow-reader-back">‹</button><h2 style="flex:1;text-align:center">${escape(step.title)}</h2><span>${i+1}/${steps.length}</span></div><article style="flex:1;overflow:auto;padding:24px 0;font-size:clamp(18px,3vw,26px);line-height:1.6"><p>${escape(mass.date||'Data da definire')}</p><p style="white-space:pre-wrap;margin:18px 0">${escape(text||flowDescriptions[step.id]||'Momento della celebrazione.')}</p>${!text&&step.id!=='father'?'<p><small>Testo ufficiale non disponibile nell’archivio. Consultare il messale della celebrazione.</small></p>':''}<details><summary>Inserisci testo liturgico</summary><textarea id="flowTextInput" style="width:100%;min-height:180px;font-size:16px">${escape(text)}</textarea><button class="primary-btn" data-action="flow-reader-save">Salva testo</button></details></article><div style="display:flex;justify-content:space-between"><button class="outline-btn" data-action="flow-reader-prev" ${i===0?'disabled':''}>‹ Precedente</button><button class="primary-btn" data-action="flow-reader-next" ${i===steps.length-1?'disabled':''}>Successiva ›</button></div></section>`;}
+function flowReaderHTML(){const mass=currentMass();if(!mass)return '';const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),step=steps[i];if(!step)return '';const manual=store.flowTexts?.[flowTextKey(mass,step.id)]||'';const archived=archivedFlowText(litArchive,mass.date,liturgicalContextFor(mass).rite,step.id);const text=manual||archived;return `<section id="flowReader" role="dialog" aria-modal="true" aria-label="${escapeAttr(step.title)}" style="position:fixed;inset:0;z-index:1000;background:var(--ivory);color:var(--forest);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 12px);touch-action:pan-y"><div style="display:flex;align-items:center;gap:12px"><button class="primary-btn" data-action="flow-reader-back">‹</button><h2 style="flex:1;text-align:center">${escape(step.title)}</h2><span>${i+1}/${steps.length}</span></div><article style="flex:1;overflow:auto;padding:24px 0;font-size:clamp(18px,3vw,26px);line-height:1.6"><p>${escape(mass.date||'Data da definire')}</p><p style="white-space:pre-wrap;margin:18px 0">${escape(text||flowDescriptions[step.id]||'Momento della celebrazione.')}</p>${archived&&!manual?'<p><small>Archivio offline · '+escape(litArchive.source)+'</small></p>':''}${!text&&step.id!=='father'?'<p><small>Testo ufficiale non disponibile nell’archivio. Consultare il messale della celebrazione.</small></p>':''}<details><summary>Inserisci testo liturgico</summary><textarea id="flowTextInput" style="width:100%;min-height:180px;font-size:16px">${escape(text)}</textarea><button class="primary-btn" data-action="flow-reader-save">Salva testo</button></details></article><div style="display:flex;justify-content:space-between"><button class="outline-btn" data-action="flow-reader-prev" ${i===0?'disabled':''}>‹ Precedente</button><button class="primary-btn" data-action="flow-reader-next" ${i===steps.length-1?'disabled':''}>Successiva ›</button></div></section>`;}
 function openFlowStep(step){const mass=currentMass();if(!mass||!step)return;window.CantoriaMIDIFollow?.reset();state.songId=null;state.massItemId=null;state.modal=null;flowReaderId=step.id;setMassFlow(mass,step.id);if(step.item){const item=mass.items.find(x=>x.id===step.item);if(item&&store.songs.some(x=>x.id===item.songId)){openSong(item.songId,item.shift,item.id);return;}}render();}
 function moveFlowReader(delta){const mass=currentMass();if(!mass||!flowReaderId)return;const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),next=steps[i+delta];if(!next)return;if(delta>0&&state.songId&&!markCurrentMassSongUsed())return;openFlowStep(next);}
 function setMassFlow(mass,id){if(!mass||mass.celebratedAt)return;mass.flowStep=id;persist();}
@@ -3213,6 +3301,7 @@ function settingsHTML(){
   <select id="liturgicalRite" aria-label="Rito liturgico"><option value="roman">Romano</option><option value="ambrosian">Ambrosiano</option></select>
   <p>Il colore delle feste particolari può essere modificato nella singola Messa. Il calendario generale non sostituisce l'ordo diocesano.</p>
  </div>
+ ${archiveSettingsHTML()}
  <div class="panel"><h3>Tastiera USB MIDI</h3><p>Collega una tastiera USB MIDI all'iPhone o all'iPad. La separazione tra accompagnamento e melodia viene calcolata automaticamente.</p><div class="midi-connection-line"><span id="midiConnectionLed" class="midi-connection-led" role="img" aria-label="MIDI disconnesso"></span><span id="midiConnectionStatus" role="status">Ricerca tastiera MIDI…</span></div><p>Tieni premuto un pulsante dell'app per associarlo a un tasto fisico MIDI.</p><label for="midiTolerance">Tolleranza riconoscimento MIDI</label><input id="midiTolerance" type="range" min="0" max="100" value="${window.CantoriaMIDIFollow?.tolerance??35}" oninput="window.CantoriaMIDIFollow?.setTolerance(this.value);document.getElementById('midiToleranceLabel').textContent=followToleranceLabel(this.value)" style="width:100%"><p id="midiToleranceLabel">${followToleranceLabel(window.CantoriaMIDIFollow?.tolerance??35)}</p></div>
  <div class="panel"><h3>Dati e salvataggi</h3><p>Conserva una copia dei brani e delle Messe nell’app File. I dati restano sul dispositivo finché non ripristini un backup.</p><div class="settings-backup-actions"><button type="button" class="outline-btn" data-action="backup">Esporta backup</button><label class="outline-btn settings-restore-btn" for="backupInput">Ripristina backup<input type="file" id="backupInput" accept=".json,application/json" class="visually-hidden-file" aria-label="Seleziona il backup JSON"></label></div></div>
  <div class="panel"><h3>Privacy</h3><p><a href="https://gulinodesign-maker.github.io/CANTORIA/privacy.html" target="_blank" rel="noopener noreferrer">Informativa sulla privacy</a></p></div>
@@ -3369,7 +3458,7 @@ function modalHTML(){const m=state.modal;
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Archivio liturgico offline: download da fonte autorizzata e importazione JSON.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
@@ -4079,6 +4168,7 @@ root.addEventListener('click',e=>{
  state.modal={type:'song-options'};notify('Brano aggiunto alla Messa.');return;
  }
  if(action==='show-original-photo'){state.modal={type:'photo-source'};render();return;}
+ if(action==='lit-archive-download'){const url=root.querySelector('#litArchiveURL')?.value.trim();if(!url){archiveMessage='Inserisci l’indirizzo dell’archivio autorizzato.';render();return;}try{localStorage.setItem('cantoria-liturgical-archive-url',url);}catch{}runArchiveImport(()=>downloadLitArchive(url));return;}
  if(action==='flow-reader-back'){flowReaderId=null;render();return;}
  if(action==='flow-reader-next'||action==='flow-reader-prev'){moveFlowReader(action==='flow-reader-next'?1:-1);return;}
  if(action==='flow-reader-save'){const mass=currentMass(),input=document.querySelector('#flowTextInput');if(mass&&input&&flowReaderId){store.flowTexts??={};store.flowTexts[flowTextKey(mass,flowReaderId)]=input.value.trim();persist();render();}return;}
@@ -4297,6 +4387,7 @@ root.addEventListener('input',e=>{
  state.songMetaDraft=draft;return;
 }if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
 root.addEventListener('change',async e=>{
+ if(e.target.id==='litArchiveFile'){const file=e.target.files?.[0];if(file)runArchiveImport(()=>installLitArchive(file));return;}
  if(e.target.id==='liturgicalRite'){liturgicalRite=e.target.value==='ambrosian'?'ambrosian':'roman';try{localStorage.setItem(LITURGICAL_RITE_KEY,liturgicalRite);}catch(_){}render();return;}
  if(e.target.closest('#addToMassForm')&&(e.target.name==='label'||e.target.name==='massId')){updateMassSongSuggestions();return;}
  if(e.target.id==='photoSongLiturgicalRole'){state.photoLiturgicalRole=e.target.value;return;}
@@ -4606,7 +4697,8 @@ window.addEventListener('beforeprint',()=>{const holder=document.querySelector('
 // The mic module handles app suspension; backgrounding is not Stop.
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 render();
-// Both TestFlight's CFBundleVersion and Settings read the same release.json.
+loadLitArchive();
+ // Both TestFlight's CFBundleVersion and Settings read the same release.json.
 fetch('./release.json',{cache:'no-store'}).then(async response=>{
  if(!response.ok)throw new Error('release.json unavailable');
  const info=await response.json();

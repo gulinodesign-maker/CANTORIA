@@ -99,7 +99,7 @@ assert.ok(gestureStart>=0&&gestureEnd>gestureStart);
 const gestureState={modal:null};
 const openChordCalls=[],renders=[];
 const gestureContext={
- state:gestureState,currentSong(){return {sections:[{lines:[{anchors:[{}]}],chordsOnly:['DO']}]}},
+ window:{CantoriaMIDIFollow:{isPlaying:()=>false}},state:gestureState,currentSong(){return {sections:[{lines:[{anchors:[{}]}],chordsOnly:['DO']}]}},
  openChordModal(...args){openChordCalls.push(args)},
  render(){renders.push(true)},
  Number
@@ -128,3 +128,15 @@ assert.ok(html.includes('#readerPaper .chord-label.editable, #readerPaper .chord
  'Chord labels must precede band target in pointer handling');
 
 console.log('OK: global longest-phrase font, viewport fitting, chord collision, pill long-press editor');
+
+const arStart=js.indexOf('function validateLitArchive('),arEnd=js.indexOf('function archiveDB(',arStart);
+const arCtx={};vm.createContext(arCtx);vm.runInContext(js.slice(arStart,arEnd),arCtx);
+const arRaw={format:'cantoria-liturgical-archive',formatVersion:1,version:'test',source:'synthetic',rights:'test',days:{'2026-12-06|roman':'a','2029-12-09|roman':'a','2026-12-06|ambrosian':'b'},celebrations:{a:{gospel:'Test A'},b:{gospel:'Test B'}}};
+const ar=arCtx.validateLitArchive(arRaw);
+assert.equal(arCtx.archivedFlowText(ar,'2026-12-06','roman','gospel'),'Test A');
+assert.equal(arCtx.archivedFlowText(ar,'2029-12-09','roman','gospel'),'Test A');
+assert.equal(arCtx.archivedFlowText(ar,'2026-12-06','ambrosian','gospel'),'Test B');
+assert.equal(arCtx.archivedFlowText(ar,'2026-12-07','roman','gospel'),'');
+assert.throws(()=>arCtx.validateLitArchive({...arRaw,rights:''}));
+assert.throws(()=>arCtx.validateLitArchive({...arRaw,days:{'2026-02-31|roman':'a'}}));
+console.log('PASS: archive validation, reusable celebrations, rite separation and missing date.');
