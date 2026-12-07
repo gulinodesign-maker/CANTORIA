@@ -2550,7 +2550,27 @@
 input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]{font-size:16px!important}
 .modal-shade:has(.modal-card){top:var(--cantoria-keyboard-top,0px)!important;bottom:auto!important;height:var(--cantoria-visible-height,100dvh)!important;box-sizing:border-box!important;overflow:auto!important}
 .modal-shade .modal-card{max-height:calc(var(--cantoria-visible-height,100dvh) - 42px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))!important;overflow-y:auto!important;overscroll-behavior:contain}
-</style><style id="cantoria-build89">.mass-flow-only{width:100%;display:block}.mass-flow-only .mass-song-tiles[hidden]{display:none!important}.mass-flow-only .mass-flow{width:100%;max-width:none;position:static;max-height:none}.mass-flow-only .mass-flow-list{max-height:none;overflow:visible}.mass-flow-only .mass-flow-step{width:100%}</style></head>
+</style><style id="cantoria-build89">.mass-flow-only{width:100%;display:block}.mass-flow-only .mass-song-tiles[hidden]{display:none!important}.mass-flow-only .mass-flow{width:100%;max-width:none;position:static;max-height:none}.mass-flow-only .mass-flow-list{max-height:none;overflow:visible}.mass-flow-only .mass-flow-step{width:100%}</style><style id="cantoria-build96-mini-flow">
+.reader-content-layout{display:flex;flex:1 1 0;min-height:0;min-width:0;width:100%;overflow:hidden;align-items:stretch}
+.reader-content-layout>.reader-stage{position:relative!important;inset:auto!important;flex:1 1 0!important;width:auto!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important}
+.reader-mini-flow{box-sizing:border-box;flex:0 0 20%;width:20%;min-width:0;min-height:0;display:flex;flex-direction:column;background:rgba(var(--liturgical-rgb,23,70,56),.065);border-right:1px solid var(--liturgical-border,#a9bcad);padding:4px;overflow:hidden}
+.reader-mini-flow-list{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;padding:3px 2px calc(7px + env(safe-area-inset-bottom,0px));scrollbar-width:thin}
+.reader-mini-flow .mass-flow-step{font-size:clamp(9px,1.35vw,15px);line-height:1.15;min-height:28px;padding:5px 3px;border-radius:6px;overflow-wrap:anywhere;white-space:normal}
+.reader-mini-flow .mass-flow-step.current{outline:2px solid #c49b49;outline-offset:0}
+.reader-mini-flow .mass-flow-arrow{font-size:12px;line-height:13px}
+.reader-mini-flow .mass-flow-step.past,.reader-mini-flow .mass-flow-arrow.past{opacity:.5}
+.reader-flow-toggle{display:grid!important;place-items:center;box-sizing:border-box!important;flex:0 0 40px!important;width:40px!important;min-width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;border:1px solid #ba995b;border-radius:12px;background:var(--liturgical-primary,#174638);color:var(--liturgical-button-gold,#edc66d)}
+.reader-flow-toggle[aria-pressed="false"]{opacity:.58;background:transparent;color:inherit}
+.reader-flow-toggle svg{width:24px;height:24px}
+#flowReader{padding-left:0!important;padding-right:0!important}
+#flowReader .flow-reader-header{display:flex;align-items:center;gap:8px;padding:0 12px 8px;flex-shrink:0}
+#flowReader .flow-reader-header h2{flex:1;text-align:center;min-width:0;font-size:clamp(15px,2.4vw,25px)}
+#flowReader .flow-reader-body{flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column;padding:0 14px}
+#flowReader .flow-reader-text{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:18px 0;font-size:clamp(18px,3vw,26px);line-height:1.6;touch-action:pan-y;overflow-wrap:anywhere}
+#flowReader .flow-reader-footer{display:flex;justify-content:space-between;gap:8px;padding-top:6px}
+#flowReader .flow-reader-footer button{white-space:normal}
+@media(orientation:portrait){.reader-layer:has(.reader-flow-toggle) .reader-title{align-self:flex-end!important;padding:0 12px 8px!important}.reader-layer:has(.reader-flow-toggle) .reader-toolbar-right{gap:4px!important}.reader-layer .reader-flow-toggle{flex-basis:36px!important;min-width:36px!important;width:36px!important}}
+</style></head>
 <body>
   <div id="app"></div>
   <div id="print-sheet"></div>
@@ -2709,9 +2729,11 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:95};
+const releaseInfo={version:'1.3',build:96};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
+let miniFlowEnabled=true;
+try{miniFlowEnabled=localStorage.getItem('cantoria-mini-flow')!=='off';}catch(_){}
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
 try{if(localStorage.getItem(LITURGICAL_RITE_KEY)==='ambrosian')liturgicalRite='ambrosian';}catch(_){/* local storage unavailable */}
@@ -2848,19 +2870,37 @@ function pageList(song){
 }
 function entriesHTML(entries){if(!entries.length)return '<p>Questo canto non ha ancora righe.</p>';let lastSection=-1;return entries.map((e,idx)=>{let heading='';if(e.si!==lastSection){heading=groupHeading(e.sec.name,!e.first);lastSection=e.si;}return heading+(e.type==='intro'?introChords(e.sec,e.si):e.type==='outro'?chordOnlyBand(e.row,e.sec.kind,e.sec.chordRowsGeometry?.[e.rowIndex],e.si,e.rowIndex):lineHTML(e.sec,e.line,e.si,e.li));}).join('');}
 function readerColumns(){const w=window.innerWidth,h=window.innerHeight;return ((w>=650&&w>h)||w>=760)?2:1;}
+function readerFlowStepId(){return state.songId?(state.massItemId?'song:'+state.massItemId:null):flowReaderId;}
+function readerFlowAvailable(){return !!(state.view==='masses'&&currentMass()&&readerFlowStepId());}
+function readerFlowToggleHTML(){
+ if(!readerFlowAvailable())return '';
+ return '<button type="button" class="reader-flow-toggle" data-action="toggle-reader-flow" aria-label="'+(miniFlowEnabled?'Nascondi GRAFCET':'Mostra GRAFCET')+'" title="GRAFCET" aria-pressed="'+miniFlowEnabled+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 3v18M6 7h1M6 12h1M6 17h1"/></svg></button>';
+}
+function readerMiniFlowHTML(){
+ if(!miniFlowEnabled||!readerFlowAvailable())return '';
+ const steps=massFlow(currentMass()),id=readerFlowStepId(),index=steps.findIndex(s=>s.id===id);
+ return '<aside class="reader-mini-flow" aria-label="GRAFCET della celebrazione"><div class="reader-mini-flow-list">'+steps.map((step,i)=>(i?'<div class="mass-flow-arrow '+(i<=index?'past':'')+'" aria-hidden="true">↓</div>':'')+'<button type="button" class="mass-flow-step '+(step.item?'musical ':'')+(i===index?'current':i<index?'past':'')+'" '+(i===index?'aria-current="step"':'')+' data-action="reader-flow-select" data-step="'+escapeAttr(step.id)+'">'+(step.item?'♫ ':'')+escape(step.title)+'</button>').join('')+'</div></aside>';
+}
+function readerSwipeKind(songId,stepId){return songId?'song':stepId?'liturgical':null;}
+function boundedSongPage(page,delta,count){return Math.max(0,Math.min(Math.max(0,count-1),page+delta));}
+function swipeSong(delta){
+ const song=currentSong();if(!song||!song.sections?.length)return;
+ if(window.innerWidth>window.innerHeight){const next=boundedSongPage(state.page,delta,pageList(song).length);if(next!==state.page){state.page=next;render();requestAnimationFrame(()=>document.querySelector('#readerStage')?.scrollTo(0,0));}}
+ else{const stage=document.querySelector('#readerStage');if(!stage)return;stage.scrollBy({top:delta*Math.max(100,stage.clientHeight*.85),behavior:'smooth'});}
+}
 function photoReaderHTML(song){
  return `<div class="reader-layer reader-portrait reader-photo" id="readerLayer" data-song="${escapeAttr(song.id)}">
  <header class="reader-toolbar">${backCornerHTML('close-reader')}<button type="button" class="reader-independent-back" data-action="close-reader" aria-label="Torna indietro" title="Torna indietro">‹</button>
  
  <div class="reader-title" title="${escapeAttr(song.title)}"><div class="reader-title-line"><strong>${escape(song.title)}</strong></div></div>
  <div class="reader-toolbar-right">
- <button class="reader-follow-btn" type="button" disabled data-action="follow-source" title="Play MIDI" aria-label="Play MIDI">▶</button>
+ ${readerFlowToggleHTML()}<button class="reader-follow-btn" type="button" disabled data-action="follow-source" title="Play MIDI" aria-label="Play MIDI">▶</button>
  <button class="reader-menu-btn" type="button" data-action="song-options" title="Impostazioni brano" aria-label="Impostazioni brano">☰</button>${homeTopbarButtonHTML()}
  </div></header>
- <div class="reader-stage" id="readerStage"><article class="reader-paper photo-viewer" id="readerPaper">
+ <div class="reader-content-layout">${readerMiniFlowHTML()}<div class="reader-stage" id="readerStage"><article class="reader-paper photo-viewer" id="readerPaper">
   <img src="${escapeAttr(song.photoData)}" alt="Fotografia originale del brano">
   ${photoOcrFormHTML(true)}
- </article></div></div>`;
+ </article></div></div></div>`;
 }
 function readerHTML(){
  const song=currentSong();if(!song)return '';
@@ -2872,19 +2912,19 @@ function readerHTML(){
  // Portrait contains every score row in a single vertical flow; landscape remains paged.
  const columns=horizontal?pages[state.page]:[flatEntries(song)];
  const cols=horizontal?readerColumns():1;
- const perColumnWidth=(window.innerWidth-(cols===2?67:30))/cols;
+ const perColumnWidth=(window.innerWidth*(miniFlowEnabled&&readerFlowAvailable()?.8:1)-(cols===2?67:30))/cols;
  const font=Math.max(15,Math.min(26,perColumnWidth*(horizontal?.051:.058)));
  return `<div class="reader-layer ${horizontal?'reader-landscape':'reader-portrait'}" id="readerLayer" data-song="${escapeAttr(song.id)}" style="--reader-font:${font.toFixed(1)}px">
  <header class="reader-toolbar">${backCornerHTML('close-reader')}<button type="button" class="reader-independent-back" data-action="close-reader" aria-label="Torna indietro" title="Torna indietro">‹</button>
  
  <div class="reader-title" title="${escapeAttr(song.title)}"><div class="reader-title-line"><strong>${escape(song.title)}</strong></div><small id="readerVerification">${horizontal?(state.page+1)+' / '+pages.length:''}</small><small id="audioFollowStatus" class="reader-follow-status" hidden></small></div>
  <div class="reader-toolbar-right">
- <button class="reader-follow-btn" type="button" data-action="follow-source" title="Play MIDI" aria-label="Play MIDI">▶</button>
+ ${readerFlowToggleHTML()}<button class="reader-follow-btn" type="button" data-action="follow-source" title="Play MIDI" aria-label="Play MIDI">▶</button>
  <button class="reader-menu-btn" type="button" data-action="song-options" title="Impostazioni brano" aria-label="Impostazioni brano">☰</button>${homeTopbarButtonHTML()}
  </div></header>
- <div class="reader-stage" id="readerStage"><article class="reader-paper" id="readerPaper" tabindex="0">
+ <div class="reader-content-layout">${readerMiniFlowHTML()}<div class="reader-stage" id="readerStage"><article class="reader-paper" id="readerPaper" tabindex="0">
   <div class="sheet-columns" style="--reader-cols:${cols}">${columns.map(col=>`<div class="sheet-column">${entriesHTML(col)}</div>`).join('')}</div>
- </article></div></div>`;
+ </article></div></div></div>`;
 }
 const CATHOLIC_CORNER = '<svg class="corner-ornament" viewBox="0 0 300 245" preserveAspectRatio="xMinYMin meet" aria-hidden="true" focusable="false"><path d="M0 0H300C186 46 76 148 0 245Z" fill="var(--liturgical-primary, #194638)"/><path d="M300 0C186 46 76 148 0 245" fill="none" stroke="#C59442" stroke-width="6"/><path class="corner-ornament-cross" d="M75 41V111M49 72H101" fill="none" stroke="#EBC16F" stroke-width="10" stroke-linecap="square"/></svg>';
 // Keep the original gold-cross artwork untouched; only the TOPBAR instances
@@ -3017,7 +3057,10 @@ function massFlowHTML(mass){const steps=massFlow(mass),index=massFlowIndex(mass,
 const flowDescriptions={start:'La comunità si raduna per celebrare.',entrance:'Processione e canto di ingresso.',greeting:'Il celebrante introduce la celebrazione.',penitential:'Invocazione della misericordia di Dio.',gloria:'Inno di lode.',collect:'Preghiera propria della celebrazione.',reading1:'Prima proclamazione della Parola.',psalm:'Risposta orante alla prima lettura.',reading2:'Seconda proclamazione della Parola, quando prevista.',alleluia:'Acclamazione prima del Vangelo.',acclamation:'Acclamazione prima del Vangelo.',gospel:'Proclamazione del Vangelo del giorno.',homily:'Riflessione del celebrante sulle letture.',creed:'Professione di fede, quando prevista.',prayers:'Intenzioni di preghiera della comunità.',offertory:'Presentazione del pane e del vino.',father:'Padre nostro, che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, sia fatta la tua volontà, come in cielo così in terra. Dacci oggi il nostro pane quotidiano, e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male.',peace:'Invito alla pace.',eucharist:'Preghiera eucaristica e consacrazione.',communion:'Distribuzione della Comunione.',thanks:'Silenzio e ringraziamento.',blessing:'Benedizione conclusiva.'};
 // Separate durable archive. Dates are indexed by rite; texts may be reused across dates.
 const ARCHIVE_MAX_BYTES=40*1024*1024;
-let litArchive=null, archiveBusy=false, archiveMessage='';
+let litArchive=null, archiveBusy=false, archiveMessage='', archiveProgress=0;
+const LIT_ARCHIVE_MANIFEST='https://gulinodesign-maker.github.io/CANTORIA/liturgical-archive-manifest.json';
+function setArchiveProgress(value){archiveProgress=Math.max(0,Math.min(100,value));const p=document.querySelector('#litArchiveProgress'),label=document.querySelector('#litArchivePercent');if(p)p.value=archiveProgress;if(label)label.textContent=Math.floor(archiveProgress)+'%';}
+async function fetchManagedLitArchive(){setArchiveProgress(0);const response=await fetch(LIT_ARCHIVE_MANIFEST,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});if(!response.ok)throw new Error('Servizio archivio temporaneamente non disponibile');const manifest=await response.json();if(manifest.format!=='cantoria-liturgical-source'||manifest.formatVersion!==1||!manifest.archiveURL||manifest.authorized!==true)throw new Error('Archivio ufficiale non ancora disponibile presso una fonte autorizzata');setArchiveProgress(5);await downloadLitArchive(manifest.archiveURL);setArchiveProgress(100);}
 function validateLitArchive(data){
  const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
  if(!object(data)||data.format!=='cantoria-liturgical-archive'||data.formatVersion!==1||
@@ -3071,7 +3114,7 @@ async function installLitArchive(raw){
  archiveMessage='Archivio salvato. I testi delle date incluse sono disponibili offline.';
 }
 async function runArchiveImport(work){
- if(archiveBusy)return;archiveBusy=true;archiveMessage='Download o importazione in corso…';if(state.view==='settings')render();
+ if(archiveBusy)return;archiveBusy=true;archiveProgress=0;archiveMessage='Ricerca e download dell’archivio in corso…';if(state.view==='settings')render();
  try{await work();}catch(err){archiveMessage='Operazione non riuscita: '+(err?.message||'errore sconosciuto')+'. L’archivio precedente resta disponibile.';}
  finally{archiveBusy=false;if(!state.songId&&(!flowReaderId&&state.view==='settings'||flowReaderId))render();}
 }
@@ -3085,7 +3128,7 @@ async function downloadLitArchive(url){
   if(Number(res.headers.get('content-length'))>ARCHIVE_MAX_BYTES)throw new Error('Archivio superiore a 40 MB.');
   if(!res.body){await installLitArchive(await res.blob());return;}
   const reader=res.body.getReader(),chunks=[];let total=0;
-  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>ARCHIVE_MAX_BYTES){await reader.cancel();throw new Error('Archivio superiore a 40 MB.');}chunks.push(value);}}
+  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>ARCHIVE_MAX_BYTES){await reader.cancel();throw new Error('Archivio superiore a 40 MB.');}chunks.push(value);const expected=Number(res.headers.get('content-length'));if(expected>0)setArchiveProgress(5+90*Math.min(1,total/expected));}}
   finally{reader.releaseLock();}
   await installLitArchive(new Blob(chunks,{type:'application/json'}));
  }finally{clearTimeout(timer);}
@@ -3094,19 +3137,17 @@ function archiveSettingsHTML(){
  const keys=litArchive?Object.keys(litArchive.days).sort():[];
  const rites=litArchive?[...new Set(keys.map(k=>k.split('|')[1]))].map(r=>r==='roman'?'Romano':'Ambrosiano').join(', '):'';
  return '<div class="panel"><h3>Archivio liturgico</h3><p>Scarica una sola volta un archivio autorizzato per consultare i testi nel GRAFCET anche senza Internet.</p>'+
- (litArchive?'<p><strong>Archivio disponibile offline</strong><br>Versione '+escape(litArchive.version)+' · '+keys.length+' date/riti<br>'+escape(keys[0].split('|')[0])+' – '+escape(keys[keys.length-1].split('|')[0])+'<br>Riti: '+escape(rites)+'<br>Fonte: '+escape(litArchive.source)+'<br>Diritti: '+escape(litArchive.rights)+'</p>':'<p>Nessun archivio installato. Una fonte ufficiale autorizzata non è ancora configurata.</p>')+
- '<label for="litArchiveURL">Indirizzo HTTPS dell’archivio autorizzato (JSON)</label><input id="litArchiveURL" type="url" autocomplete="off" placeholder="https://…" style="width:100%" value="'+escapeAttr(archiveURL())+'">'+
+ (litArchive?'<p><strong>Archivio disponibile offline</strong><br>Versione '+escape(litArchive.version)+' · '+keys.length+' date/riti<br>'+escape(keys[0].split('|')[0])+' – '+escape(keys[keys.length-1].split('|')[0])+'<br>Riti: '+escape(rites)+'<br>Fonte: '+escape(litArchive.source)+'<br>Diritti: '+escape(litArchive.rights)+'</p>':'<p>Nessun archivio installato. Premi il pulsante: CANTORIA verifica automaticamente la disponibilità della fonte ufficiale.</p>')+
  '<button type="button" class="primary-btn" data-action="lit-archive-download" '+(archiveBusy?'disabled':'')+'>'+(litArchive?'Aggiorna archivio':'Scarica archivio completo')+'</button> '+
- '<label class="outline-btn" for="litArchiveFile">Importa archivio JSON<input class="visually-hidden-file" id="litArchiveFile" type="file" accept=".json,application/json" '+(archiveBusy?'disabled':'')+'></label>'+
+ (archiveBusy?'<div><progress id="litArchiveProgress" max="100" value="'+archiveProgress+'" style="width:85%"></progress> <span id="litArchivePercent">'+Math.floor(archiveProgress)+'%</span></div>':'')+
  '<p role="status">'+escape(archiveMessage)+'</p><p><small>La copertura dipende dalle date e dai riti contenuti nel file. I testi inseriti manualmente hanno precedenza.</small></p></div>';
 }
-function archiveURL(){try{return localStorage.getItem('cantoria-liturgical-archive-url')||'';}catch{return '';}}
 async function loadLitArchive(){try{const saved=await archiveStorage('readonly');if(saved&&!archiveBusy)litArchive=validateLitArchive(saved);}catch(err){archiveMessage='Archivio locale non leggibile.';}if(!state.songId&&(state.view==='settings'||flowReaderId))render();}
 
 function flowTextKey(mass,id){return (mass.date||mass.id)+'|'+liturgicalRite+'|'+id;}
-function flowReaderHTML(){const mass=currentMass();if(!mass)return '';const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),step=steps[i];if(!step)return '';const manual=store.flowTexts?.[flowTextKey(mass,step.id)]||'';const archived=archivedFlowText(litArchive,mass.date,liturgicalContextFor(mass).rite,step.id);const text=manual||archived;return `<section id="flowReader" role="dialog" aria-modal="true" aria-label="${escapeAttr(step.title)}" style="position:fixed;inset:0;z-index:1000;background:var(--ivory);color:var(--forest);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 12px);touch-action:pan-y"><div style="display:flex;align-items:center;gap:12px"><button class="primary-btn" data-action="flow-reader-back">‹</button><h2 style="flex:1;text-align:center">${escape(step.title)}</h2><span>${i+1}/${steps.length}</span></div><article style="flex:1;overflow:auto;padding:24px 0;font-size:clamp(18px,3vw,26px);line-height:1.6"><p>${escape(mass.date||'Data da definire')}</p><p style="white-space:pre-wrap;margin:18px 0">${escape(text||flowDescriptions[step.id]||'Momento della celebrazione.')}</p>${archived&&!manual?'<p><small>Archivio offline · '+escape(litArchive.source)+'</small></p>':''}${!text&&step.id!=='father'?'<p><small>Testo ufficiale non disponibile nell’archivio. Consultare il messale della celebrazione.</small></p>':''}<details><summary>Inserisci testo liturgico</summary><textarea id="flowTextInput" style="width:100%;min-height:180px;font-size:16px">${escape(text)}</textarea><button class="primary-btn" data-action="flow-reader-save">Salva testo</button></details></article><div style="display:flex;justify-content:space-between"><button class="outline-btn" data-action="flow-reader-prev" ${i===0?'disabled':''}>‹ Precedente</button><button class="primary-btn" data-action="flow-reader-next" ${i===steps.length-1?'disabled':''}>Successiva ›</button></div></section>`;}
+function flowReaderHTML(){const mass=currentMass();if(!mass)return '';const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),step=steps[i];if(!step)return '';const manual=store.flowTexts?.[flowTextKey(mass,step.id)]||'';const archived=archivedFlowText(litArchive,mass.date,liturgicalContextFor(mass).rite,step.id);const text=manual||archived;return `<section id="flowReader" role="dialog" aria-modal="true" aria-label="${escapeAttr(step.title)}" style="position:fixed;inset:0;z-index:1000;background:var(--ivory);color:var(--forest);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 12px);touch-action:pan-y"><div class="flow-reader-header"><button class="primary-btn" data-action="flow-reader-back" aria-label="Torna indietro">‹</button><h2>${escape(step.title)}</h2><span>${i+1}/${steps.length}</span>${readerFlowToggleHTML()}</div><div class="reader-content-layout">${readerMiniFlowHTML()}<div class="flow-reader-body"><article class="flow-reader-text" data-flow-step="${escapeAttr(step.id)}"><p>${escape(mass.date||'Data da definire')}</p><p style="white-space:pre-wrap;margin:18px 0">${escape(text||flowDescriptions[step.id]||'Momento della celebrazione.')}</p>${archived&&!manual?'<p><small>Archivio offline · '+escape(litArchive.source)+'</small></p>':''}${!text&&step.id!=='father'?'<p><small>Testo ufficiale non disponibile nell’archivio. Consultare il messale della celebrazione.</small></p>':''}<details><summary>Inserisci testo liturgico</summary><textarea id="flowTextInput" style="width:100%;min-height:180px;font-size:16px">${escape(text)}</textarea><button class="primary-btn" data-action="flow-reader-save">Salva testo</button></details></article><div class="flow-reader-footer"><button class="outline-btn" data-action="flow-reader-prev" ${i===0?'disabled':''}>‹ Precedente</button><button class="primary-btn" data-action="flow-reader-next" ${i===steps.length-1?'disabled':''}>Successiva ›</button></div></div></div></section>`;}
 function openFlowStep(step){const mass=currentMass();if(!mass||!step)return;window.CantoriaMIDIFollow?.reset();state.songId=null;state.massItemId=null;state.modal=null;flowReaderId=step.id;setMassFlow(mass,step.id);if(step.item){const item=mass.items.find(x=>x.id===step.item);if(item&&store.songs.some(x=>x.id===item.songId)){openSong(item.songId,item.shift,item.id);return;}}render();}
-function moveFlowReader(delta){const mass=currentMass();if(!mass||!flowReaderId)return;const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),next=steps[i+delta];if(!next)return;if(delta>0&&state.songId&&!markCurrentMassSongUsed())return;openFlowStep(next);}
+function moveFlowReader(delta){const mass=currentMass();if(!mass||!flowReaderId||state.songId)return;const steps=massFlow(mass),i=steps.findIndex(x=>x.id===flowReaderId),next=steps[i+delta];if(!next)return;if(delta>0&&state.songId&&!markCurrentMassSongUsed())return;openFlowStep(next);}
 function setMassFlow(mass,id){if(!mass||mass.celebratedAt)return;mass.flowStep=id;persist();}
 
 function massDetailHTML(){
@@ -3458,7 +3499,7 @@ function modalHTML(){const m=state.modal;
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Archivio liturgico offline: download da fonte autorizzata e importazione JSON.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
@@ -3772,6 +3813,8 @@ if(typeof setInterval==='function')setInterval(()=>{const el=document.querySelec
 
 function render(){
  const oldFlow=document.querySelector('.mass-flow-list'),flowScroll=oldFlow?.scrollTop||0;
+ const oldMini=document.querySelector('.reader-mini-flow-list'),miniScroll=oldMini?.scrollTop||0,oldMiniId=oldMini?.querySelector('.current')?.dataset.step;
+ const oldLit=document.querySelector('.flow-reader-text'),oldLitId=oldLit?.dataset.flowStep,oldLitScroll=oldLit?.scrollTop||0;
  const oldStage=document.querySelector('#readerStage'),oldReader=document.querySelector('#readerLayer');
  const oldSong=oldReader?.dataset.song,oldScroll=oldStage?.scrollTop||0;
  root.innerHTML=appHTML();
@@ -3786,6 +3829,8 @@ function render(){
  }
  requestAnimationFrame(()=>{
   const flow=document.querySelector('.mass-flow-list');if(flow){flow.scrollTop=flowScroll;const current=flow.querySelector('.current');if(current){const a=current.getBoundingClientRect(),b=flow.getBoundingClientRect();if(a.top<b.top||a.bottom>b.bottom)flow.scrollTop+=a.top-b.top-flow.clientHeight/3;}}
+  const mini=document.querySelector('.reader-mini-flow-list');if(mini){mini.scrollTop=miniScroll;const selected=mini.querySelector('.current');if(selected){const a=selected.getBoundingClientRect(),b=mini.getBoundingClientRect();if(oldMiniId!==selected.dataset.step||a.top<b.top||a.bottom>b.bottom)mini.scrollTop+=a.top-b.top-(mini.clientHeight-selected.offsetHeight)/2;}}
+  const lit=document.querySelector('.flow-reader-text');if(lit&&lit.dataset.flowStep===oldLitId)lit.scrollTop=oldLitScroll;
   fitSongToDisplay();alignChords();
   const newStage=document.querySelector('#readerStage'),newReader=document.querySelector('#readerLayer');
   if(newStage&&oldSong===newReader?.dataset.song&&newReader?.classList.contains('reader-portrait'))newStage.scrollTop=oldScroll;
@@ -3845,7 +3890,7 @@ function markCurrentMassSongUsed(){
  }
  return true;
 }
-function openSong(songId, shift=0, massItemId=null){if(massItemId)setMassFlow(currentMass(),'song:'+massItemId);const song=store.songs.find(x=>x.id===songId);if(!song)return;window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
+function openSong(songId, shift=0, massItemId=null){const song=store.songs.find(x=>x.id===songId);if(!song)return;flowReaderId=massItemId?'song:'+massItemId:null;if(massItemId)setMassFlow(currentMass(),flowReaderId);window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
 function modifyMassItem(id,fn){const m=currentMass(),item=m?.items.find(x=>x.id===id);if(!item)return;fn(item,m);persist();render();}
 function openChordModal(si,li,ai,slot=0){state.modal={type:'chord-edit',si,li,ai,slot};render();}
 function makeCantoriaPdf(song,shift=0){
@@ -4168,7 +4213,9 @@ root.addEventListener('click',e=>{
  state.modal={type:'song-options'};notify('Brano aggiunto alla Messa.');return;
  }
  if(action==='show-original-photo'){state.modal={type:'photo-source'};render();return;}
- if(action==='lit-archive-download'){const url=root.querySelector('#litArchiveURL')?.value.trim();if(!url){archiveMessage='Inserisci l’indirizzo dell’archivio autorizzato.';render();return;}try{localStorage.setItem('cantoria-liturgical-archive-url',url);}catch{}runArchiveImport(()=>downloadLitArchive(url));return;}
+ if(action==='lit-archive-download'){runArchiveImport(fetchManagedLitArchive);return;}
+ if(action==='toggle-reader-flow'){if(!readerFlowAvailable())return;miniFlowEnabled=!miniFlowEnabled;try{localStorage.setItem('cantoria-mini-flow',miniFlowEnabled?'on':'off');}catch(_){}render();return;}
+ if(action==='reader-flow-select'){const mass=currentMass();if(!mass)return;const steps=massFlow(mass),id=readerFlowStepId(),step=steps.find(s=>s.id===el.dataset.step);if(!step||step.id===id)return;if(state.songId&&steps.findIndex(s=>s.id===step.id)>steps.findIndex(s=>s.id===id)&&!markCurrentMassSongUsed()){notify('Non è stato possibile segnare il canto come utilizzato.');return;}openFlowStep(step);return;}
  if(action==='flow-reader-back'){flowReaderId=null;render();return;}
  if(action==='flow-reader-next'||action==='flow-reader-prev'){moveFlowReader(action==='flow-reader-next'?1:-1);return;}
  if(action==='flow-reader-save'){const mass=currentMass(),input=document.querySelector('#flowTextInput');if(mass&&input&&flowReaderId){store.flowTexts??={};store.flowTexts[flowTextKey(mass,flowReaderId)]=input.value.trim();persist();render();}return;}
@@ -4387,7 +4434,6 @@ root.addEventListener('input',e=>{
  state.songMetaDraft=draft;return;
 }if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
 root.addEventListener('change',async e=>{
- if(e.target.id==='litArchiveFile'){const file=e.target.files?.[0];if(file)runArchiveImport(()=>installLitArchive(file));return;}
  if(e.target.id==='liturgicalRite'){liturgicalRite=e.target.value==='ambrosian'?'ambrosian':'roman';try{localStorage.setItem(LITURGICAL_RITE_KEY,liturgicalRite);}catch(_){}render();return;}
  if(e.target.closest('#addToMassForm')&&(e.target.name==='label'||e.target.name==='massId')){updateMassSongSuggestions();return;}
  if(e.target.id==='photoSongLiturgicalRole'){state.photoLiturgicalRole=e.target.value;return;}
@@ -4689,9 +4735,22 @@ function setupLongPress(){
 setupLongPress();
 setupMIDIBindings();
 setupMassSongReorder();
-let flowTouch=null;root.addEventListener('touchstart',e=>{flowTouch=null;if(!flowReaderId||state.modal||e.touches.length!==1||e.target.closest('button,input,textarea,select,summary'))return;if(!e.target.closest('#flowReader,#readerPaper'))return;const t=e.touches[0];flowTouch={x:t.clientX,y:t.clientY};},{passive:true});root.addEventListener('touchend',e=>{if(!flowTouch)return;const t=e.changedTouches[0],dx=t.clientX-flowTouch.x,dy=t.clientY-flowTouch.y;flowTouch=null;if(Math.abs(dx)>75&&Math.abs(dx)>Math.abs(dy)*1.5)moveFlowReader(dx<0?1:-1);},{passive:true});
-let startX=0,startY=0;root.addEventListener('touchstart',e=>{if(!e.target.closest('#readerPaper')||e.target.closest('.modal-card'))return;const t=e.changedTouches[0];startX=t.clientX;startY=t.clientY;},{passive:true});
-root.addEventListener('touchend',e=>{if(flowReaderId||!e.target.closest('#readerPaper'))return;const t=e.changedTouches[0],dx=t.clientX-startX,dy=t.clientY-startY;if(window.innerWidth>window.innerHeight&&Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.4){state.page+=dx<0?1:-1;state.page=Math.max(0,Math.min(pageList(currentSong()).length-1,state.page));render();}},{passive:true});
+let readerTouch=null;
+root.addEventListener('touchstart',e=>{
+ readerTouch=null;if(state.modal||e.touches.length!==1||e.target.closest('button,input,textarea,select,summary,.reader-mini-flow'))return;
+ const kind=readerSwipeKind(state.songId,flowReaderId);
+ if(kind==='song'&&!e.target.closest('#readerPaper'))return;
+ if(kind==='liturgical'&&!e.target.closest('.flow-reader-text'))return;
+ if(!kind)return;const t=e.touches[0];readerTouch={kind,id:state.songId||flowReaderId,x:t.clientX,y:t.clientY};
+},{passive:true});
+root.addEventListener('touchcancel',()=>{readerTouch=null;},{passive:true});
+root.addEventListener('touchend',e=>{
+ const touch=readerTouch;readerTouch=null;
+ if(!touch||state.modal||touch.id!==(state.songId||flowReaderId)||touch.kind!==readerSwipeKind(state.songId,flowReaderId))return;
+ const t=e.changedTouches[0];if(!t)return;const dx=t.clientX-touch.x,dy=t.clientY-touch.y;
+ if(Math.abs(dx)<=65||Math.abs(dx)<=Math.abs(dy)*1.5)return;
+ if(touch.kind==='song')swipeSong(dx<0?1:-1);else moveFlowReader(dx<0?1:-1);
+},{passive:true});
 window.addEventListener('resize',()=>{if(state.songId){state.page=0;render();}});
 window.addEventListener('beforeprint',()=>{const holder=document.querySelector('#print-sheet');if(holder&&currentSong()&&!holder.innerHTML)holder.innerHTML=`<div class="print-body"><div class="print-head">${escape(currentSong().title)}</div>${sectionsAllHTML(currentSong(),true)}</div>`;alignChords(holder||document);});
 // The mic module handles app suspension; backgrounding is not Stop.

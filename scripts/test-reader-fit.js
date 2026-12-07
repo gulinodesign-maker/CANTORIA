@@ -140,3 +140,14 @@ assert.equal(arCtx.archivedFlowText(ar,'2026-12-07','roman','gospel'),'');
 assert.throws(()=>arCtx.validateLitArchive({...arRaw,rights:''}));
 assert.throws(()=>arCtx.validateLitArchive({...arRaw,days:{'2026-02-31|roman':'a'}}));
 console.log('PASS: archive validation, reusable celebrations, rite separation and missing date.');
+
+const navStart=js.indexOf('function readerSwipeKind('),navEnd=js.indexOf('function swipeSong(',navStart);
+const navCtx={};vm.createContext(navCtx);vm.runInContext(js.slice(navStart,navEnd),navCtx);
+assert.equal(navCtx.readerSwipeKind('song','song:item'),'song');
+assert.equal(navCtx.readerSwipeKind(null,'gospel'),'liturgical');
+assert.equal(navCtx.boundedSongPage(2,1,3),2);
+assert.equal(navCtx.boundedSongPage(0,-1,3),0);
+assert.equal(navCtx.boundedSongPage(0,1,3),1);
+assert.ok(html.includes('flex:0 0 20%'));
+assert.ok(!html.includes('id="litArchiveURL"')&&!html.includes('id="litArchiveFile"'));
+console.log('PASS: swipe separation, page boundaries, mini GRAFCET and managed source UI.');
