@@ -151,3 +151,14 @@ assert.equal(navCtx.boundedSongPage(0,1,3),1);
 assert.ok(html.includes('flex:0 0 20%'));
 assert.ok(!html.includes('id="litArchiveURL"')&&!html.includes('id="litArchiveFile"'));
 console.log('PASS: swipe separation, page boundaries, mini GRAFCET and managed source UI.');
+
+const orderA=js.indexOf('function massItemRole('),orderB=js.indexOf('function massFlowIndex(',orderA);
+const orderSongs=['Ingresso','Comunione','Ringraziamento','Canto finale','Alleluia','Offertorio','Comunione'].map((liturgicalRole,i)=>({id:String(i),liturgicalRole}));
+const orderMass={items:orderSongs.map(s=>({id:s.id,songId:s.id})),date:'2026-12-13'};
+const orderCtx={store:{songs:orderSongs},window:{CantoriaLiturgical:{roleNotes:()=>({skipGloria:true,skipAlleluia:false})}},liturgicalContextFor:()=>({rite:'roman'})};
+vm.createContext(orderCtx);vm.runInContext(js.slice(orderA,orderB),orderCtx);
+assert.equal(orderCtx.orderedMassItems(orderMass).map(x=>x.id).join(','),'0,4,5,1,6,2,3');
+assert.equal(orderCtx.massFlow(orderMass).filter(x=>x.item).map(x=>x.item).join(','),'0,4,5,1,6,2,3');
+assert.equal(orderMass.items.map(x=>x.id).join(','),'0,1,2,3,4,5,6');
+assert.equal(orderCtx.massItemRank({label:'Acclamazione al Vangelo'},orderMass),orderCtx.massItemRank({label:'Alleluia'},orderMass));
+console.log('PASS: stable liturgical sorting, unchanged original data, and GRAFCET order.');

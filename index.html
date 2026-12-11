@@ -2729,7 +2729,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:96};
+const releaseInfo={version:'1.3',build:97};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3036,20 +3036,35 @@ function massesHTML(){
  return `<div class="mass-list-action-row" role="group" aria-label="Crea una Messa"><button type="button" class="mass-create-btn" data-action="create-mass" aria-label="Crea nuova Messa"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg><span>Nuova Messa</span></button></div><h2 class="section-kicker">In programma · ${planned.length}</h2><div class="tiles">${plannedCards||'<div class="empty">Nessuna Messa in programma.</div>'}</div><h2 class="section-kicker">Storico · ${past.length}</h2><div class="tiles">${pastCards||'<div class="empty">Le Messe celebrate compariranno qui.</div>'}</div>`;
 }
 // Build 83: manual liturgical timeline, independent of MIDI chord following.
+// Liturgical order is independent of insertion order, with stable order within each moment.
+function massItemRole(item,mass,songs=store.songs){
+ const song=songs.find(s=>s.id===item.songId);
+ const role=(mass.celebratedAt&&item.archiveLiturgicalRole)||item.label||song?.liturgicalRole||song?.liturgicalFunction||'';
+ const key=String(role).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+ const aliases={'canto di ingresso':'ingresso','processione di ingresso':'ingresso','salmo responsoriale':'salmo','acclamazione al vangelo':'alleluia','acclamazione':'alleluia','presentazione dei doni':'offertorio','canto di offertorio':'offertorio','canto di comunione':'comunione','preparazione alla comunione':'agnello di dio','canto di ringraziamento':'ringraziamento','canto di uscita':'canto finale','congedo':'canto finale'};
+ return Object.hasOwn(aliases,key)?aliases[key]:key;
+}
+function massItemRank(item,mass,songs=store.songs){
+ const roles=['ingresso','atto penitenziale','gloria','salmo','alleluia','canto dopo il vangelo','preghiera dei fedeli','offertorio','santo','acclamazione memoriale','dossologia e amen','frazione del pane','padre nostro','agnello di dio','comunione','ringraziamento','canto finale'];
+ const i=roles.indexOf(massItemRole(item,mass,songs));return i<0?roles.length:i;
+}
+function orderedMassItems(mass,songs=store.songs){
+ return (mass.items||[]).map((item,i)=>({item,i,rank:massItemRank(item,mass,songs)})).sort((a,b)=>a.rank-b.rank||a.i-b.i).map(x=>x.item);
+}
 function massFlow(mass){
  const ctx=liturgicalContextFor(mass),rules=window.CantoriaLiturgical.roleNotes(ctx),amb=ctx.rite==='ambrosian';
  const steps=[],used=new Set();
  const event=(id,title)=>steps.push({id,title});
  const songs=(id,role,title)=>{
-  const matches=(mass.items||[]).filter(item=>{const song=store.songs.find(x=>x.id===item.songId);return !used.has(item.id)&&String(item.label||song?.liturgicalRole||song?.liturgicalFunction||'').trim().toLowerCase()===role.toLowerCase();});
+  const matches=orderedMassItems(mass).filter(item=>!used.has(item.id)&&massItemRole(item,mass)===role.toLowerCase());
   if(!matches.length){event(id,title||role);return;}
   for(const item of matches){used.add(item.id);const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}
  };
- event('start','Inizio celebrazione');songs('entrance','Ingresso','Processione di ingresso');event('greeting','Segno della croce e saluto');songs('penitential','Atto penitenziale');if(!rules.skipGloria)songs('gloria','Gloria');event('collect','Colletta');
- event('reading1','Prima lettura');songs('psalm','Salmo','Salmo responsoriale');event('reading2','Seconda lettura (se prevista)');if(!rules.skipAlleluia)songs('alleluia','Alleluia','Acclamazione al Vangelo');else event('acclamation','Acclamazione al Vangelo');event('gospel','Vangelo');event('homily','Omelia');
- if(amb){event('after-gospel','Canto dopo il Vangelo');event('prayers','Preghiera dei fedeli');event('peace','Scambio della pace');songs('offertory','Offertorio','Presentazione dei doni');event('creed','Credo (se previsto)');}else{event('creed','Credo (se previsto)');event('prayers','Preghiera dei fedeli');songs('offertory','Offertorio','Presentazione dei doni');}
+ event('start','Inizio celebrazione');songs('entrance','Ingresso','Processione di ingresso');event('greeting','Segno della croce e saluto');songs('penitential','Atto penitenziale');if(!rules.skipGloria||orderedMassItems(mass).some(item=>massItemRole(item,mass)==='gloria'))songs('gloria','Gloria');event('collect','Colletta');
+ event('reading1','Prima lettura');songs('psalm','Salmo','Salmo responsoriale');event('reading2','Seconda lettura (se prevista)');if(!rules.skipAlleluia)songs('alleluia','Alleluia','Acclamazione al Vangelo');else songs('acclamation','Alleluia','Acclamazione al Vangelo');event('gospel','Vangelo');event('homily','Omelia');
+ if(amb){songs('after-gospel','Canto dopo il Vangelo');event('prayers','Preghiera dei fedeli');event('peace','Scambio della pace');songs('offertory','Offertorio','Presentazione dei doni');event('creed','Credo (se previsto)');}else{event('creed','Credo (se previsto)');event('prayers','Preghiera dei fedeli');songs('offertory','Offertorio','Presentazione dei doni');}
  event('offer-prayer','Orazione sulle offerte');event('preface','Prefazio');songs('sanctus','Santo');event('eucharist','Preghiera eucaristica e consacrazione');event('memorial','Acclamazione memoriale');event('doxology','Dossologia e Amen');if(amb)event('fraction','Frazione del pane');event('father','Padre nostro');if(!amb)event('peace','Scambio della pace');songs('agnus','Agnello di Dio',amb?'Preparazione alla Comunione':'Agnello di Dio');songs('communion','Comunione');songs('thanks','Ringraziamento','Silenzio e ringraziamento');event('postcommunion','Orazione dopo la Comunione');event('blessing','Benedizione e congedo');songs('final','Canto finale');
- for(const item of mass.items||[]){if(!used.has(item.id)){const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}}
+ for(const item of orderedMassItems(mass)){if(!used.has(item.id)){const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}}
  event('end','Fine celebrazione');return steps;
 }
 function massFlowIndex(mass,steps){if(mass.celebratedAt)return steps.length;const i=steps.findIndex(x=>x.id===mass.flowStep);return i<0?0:i;}
@@ -3156,13 +3171,13 @@ function massDetailHTML(){
   `<button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✓</span><span>Celebrata</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`:
   `<button class="primary-btn mass-tool" type="button" data-action="add-to-mass"><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" data-action="finish-mass"><span aria-hidden="true">✓</span><span>Segna celebrata</span></button><button class="outline-btn mass-tool" type="button" data-action="edit-mass-liturgical"><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" data-action="import-to-mass"><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`;
  return `<div class="mass-detail-tools" role="group" aria-label="Gestione Messa">${buttons}<button class="outline-btn mass-tool" type="button" data-action="toggle-mass-flow" aria-pressed="${visibleMassFlows.has(mass.id)}"><span aria-hidden="true">⇅</span><span>Scaletta</span></button></div><input type="file" id="massSongImportInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa brano nella Messa">
-  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-only':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div ${visibleMassFlows.has(mass.id)?'hidden':''} class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
+  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-only':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div ${visibleMassFlows.has(mass.id)?'hidden':''} class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta in ordine liturgico; riordino fra canti dello stesso momento"`:''}>${orderedMassItems(mass).map((item,i)=>{
   const song=store.songs.find(x=>x.id===item.songId);
   const title=done?(item.archiveTitle||song?.title||'Canto non disponibile'):(song?.title||'Canto non disponibile');
   const used=!!item.usedAt;
   const author=String((done?(item.archiveAuthor||song?.author):song?.author)||'').trim();
   const moment=String((done?(item.archiveLiturgicalRole||item.label||song?.liturgicalRole):(item.label||song?.liturgicalRole||song?.liturgicalFunction))||'').trim().slice(0,90);
-  return `<article class="song-card mass-song-card ${done?'mass-song-archived':used?'mass-song-used':''}" role="button" tabindex="0" data-action="read-mass-song" data-item="${escapeAttr(item.id)}" ${!done?`data-reorder-item="${escapeAttr(item.id)}"`:''} aria-label="Apri ${escapeAttr(title)}">
+  return `<article class="song-card mass-song-card ${done?'mass-song-archived':used?'mass-song-used':''}" role="button" tabindex="0" data-action="read-mass-song" data-item="${escapeAttr(item.id)}" ${!done?`data-reorder-item="${escapeAttr(item.id)}" data-liturgical-rank="${massItemRank(item,mass)}"`:''} aria-label="Apri ${escapeAttr(title)}">
     <div class="song-cover">${CATHOLIC_CORNER}<div class="cover-content"><div class="cover-label">${escape(title)}</div>${author?`<div class="cover-author">(${escape(author)})</div>`:''}${moment?`<div class="cover-liturgical">${escape(moment)}</div>`:''}</div>
     ${!done&&used?`<button type="button" class="mass-song-reset" data-action="reset-mass-item-used" data-item="${escapeAttr(item.id)}" title="Rendi di nuovo disponibile" aria-label="Rendi di nuovo disponibile ${escapeAttr(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 0 6"/><path d="M4 4v6h6"/></svg></button>`:''}
     ${!done?`<button type="button" class="mass-song-remove" data-action="ask-remove-mass-item" data-item="${escapeAttr(item.id)}" title="Rimuovi dalla Messa" aria-label="Rimuovi ${escapeAttr(title)} dalla Messa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`:''}
@@ -3499,7 +3514,7 @@ function modalHTML(){const m=state.modal;
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>I canti di ogni Messa sono ordinati automaticamente per momento liturgico.</li><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
@@ -3586,7 +3601,7 @@ if(m.type==='new-mass')return `<div class="modal-shade"><form class="modal-card"
    ${[['','Automatico dal calendario'],['green','Verde'],['white','Bianco'],['red','Rosso'],['violet','Viola'],['morello','Morello'],['rose','Rosa'],['black','Nero']].map(([id,name])=>`<option value="${id}" ${mass.liturgicalColor===id?'selected':''}>${name}</option>`).join('')}
    </select></div><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button class="primary-btn">Salva</button></div></form></div>`;
  }
- if(m.type==='add-to-mass')return `<div class="modal-shade"><form class="modal-card" id="addToMassForm"><h2>Aggiungi alla Messa</h2><p>Il canto verrà inserito in fondo alla scaletta. Potrai spostarlo successivamente.</p><p class="mass-liturgical-hint" id="massLiturgicalHint"></p>${m.massId?`<input type="hidden" name="massId" value="${escapeAttr(m.massId)}">`:`<div class="field"><label>Messa</label><select name="massId">${store.masses.map(x=>`<option value="${escapeAttr(x.id)}">${escape(x.name)}</option>`).join('')}</select></div>`}<div class="field"><label>Canto</label><select name="songId">${store.songs.map(s=>`<option value="${escapeAttr(s.id)}" ${s.id===m.songId?'selected':''}>${escape(s.title)}</option>`).join('')}</select><div class="mass-song-recommendation" id="massSongRecommendation" aria-live="polite"></div></div><div class="field"><label>Momento</label><select name="label">${['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale'].map(role=>`<option value="${escapeAttr(role)}" ${role===(store.songs.find(s=>s.id===m.songId)?.liturgicalRole||'Ingresso')?'selected':''}>${escape(role)}</option>`).join('')}</select></div><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button class="primary-btn">Aggiungi</button></div></form></div>`;
+ if(m.type==='add-to-mass')return `<div class="modal-shade"><form class="modal-card" id="addToMassForm"><h2>Aggiungi alla Messa</h2><p>Il canto verrà collocato automaticamente nel momento liturgico scelto.</p><p class="mass-liturgical-hint" id="massLiturgicalHint"></p>${m.massId?`<input type="hidden" name="massId" value="${escapeAttr(m.massId)}">`:`<div class="field"><label>Messa</label><select name="massId">${store.masses.map(x=>`<option value="${escapeAttr(x.id)}">${escape(x.name)}</option>`).join('')}</select></div>`}<div class="field"><label>Canto</label><select name="songId">${store.songs.map(s=>`<option value="${escapeAttr(s.id)}" ${s.id===m.songId?'selected':''}>${escape(s.title)}</option>`).join('')}</select><div class="mass-song-recommendation" id="massSongRecommendation" aria-live="polite"></div></div><div class="field"><label>Momento</label><select name="label">${['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale'].map(role=>`<option value="${escapeAttr(role)}" ${role===(store.songs.find(s=>s.id===m.songId)?.liturgicalRole||'Ingresso')?'selected':''}>${escape(role)}</option>`).join('')}</select></div><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button class="primary-btn">Aggiungi</button></div></form></div>`;
  if(m.type==='row-band-color')return rowBandColorModal(m);
  if(m.type==='band-chords')return chordBandEditModal(m);
  if(m.type==='lyric-edit')return lyricTextEditModal(m);
@@ -4512,6 +4527,13 @@ function setupMassSongReorder(){
    const sameRow=Math.abs(y-(r.top+r.height/2))<r.height*.47;
    if(y<r.top+r.height/2-3||(sameRow&&x<r.left+r.width/2)){before=other;break;}
   }
+  const rank=Number(drag.card.dataset.liturgicalRank);
+  if(Number.isFinite(rank)){
+   const min=cards.filter(card=>Number(card.dataset.liturgicalRank)<rank).length;
+   const max=cards.filter(card=>Number(card.dataset.liturgicalRank)<=rank).length;
+   const proposed=before?cards.indexOf(before):cards.length;
+   before=cards[Math.max(min,Math.min(max,proposed))]||null;
+  }
   if(before){
    if(drag.card.nextElementSibling!==before)drag.list.insertBefore(drag.card,before);
   }else if(drag.card!==drag.list.lastElementChild)drag.list.appendChild(drag.card);
@@ -4588,7 +4610,9 @@ function setupMassSongReorder(){
   const target=ids.indexOf(active.itemId);
   const allowed=mass&&mass.id===active.massId&&!mass.celebratedAt&&ids.length===mass.items.length;
   const previous=allowed?mass.items.slice():null;
-  const updated=allowed?reorderedMassItems(mass.items,active.itemId,target):null;
+  const ordered=allowed?orderedMassItems(mass):null;
+  const moved=ordered?reorderedMassItems(ordered,active.itemId,target):null;
+  const updated=moved?orderedMassItems({...mass,items:moved}):null;
   const changed=updated&&updated.some((item,i)=>item!==mass.items[i]);
   skipClickUntil=Date.now()+850;
   closeGhost();
