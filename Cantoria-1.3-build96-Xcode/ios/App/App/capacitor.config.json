@@ -1,0 +1,9 @@
+{
+	"appId": "com.gulinodesign.cantoria",
+	"appName": "Cantoria",
+	"webDir": "web",
+	"packageClassList": [
+		"FilesystemPlugin",
+		"SharePlugin"
+	]
+}

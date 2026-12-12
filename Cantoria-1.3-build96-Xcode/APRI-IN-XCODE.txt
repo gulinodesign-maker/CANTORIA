@@ -1,0 +1,13 @@
+CANTORIA PER iOS 1.3 (96) — Progetto Xcode
+Sorgente: b1f4e4aedaa85ebf65755a35e1833676cfa725ae
+Bundle ID: com.gulinodesign.cantoria
+iOS minimo: 15.0
+
+Estrai tutta la cartella, apri ios/App/App.xcodeproj e seleziona lo schema App.
+Xcode scarica le dipendenze Swift Package Manager al primo avvio. I plugin
+iOS Filesystem e Share sono inclusi; non occorre npm per aprire il progetto.
+Per installare su un dispositivo fisico, seleziona il tuo account Team in
+Signing & Capabilities. Il pacchetto non contiene certificati, profili o chiavi.
+È una copia del progetto, non l'IPA. Non ricaricare un numero di build già usato.
+I file sono stati verificati staticamente; lo ZIP non è stato ricompilato su Mac.
+I file web sono stati confrontati byte per byte con quelli della build 96 su TestFlight.
