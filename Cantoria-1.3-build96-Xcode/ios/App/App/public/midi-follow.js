@@ -133,8 +133,10 @@ async function setupWebMIDI(){
   webAccess.onstatechange=refresh;refresh();
  }catch(_){}
 }
-async function poll(){
- if(pollBusy)return;pollBusy=true;
+let pendingPoll=null;
+async function pullOnce(){
+ if(document.hidden)return;
+ pollBusy=true;
  try{
   native ||=plugin();
   if(native){
@@ -146,8 +148,20 @@ async function poll(){
  }catch(err){connected=false;status();if(!webAccess)await setupWebMIDI();}
  finally{pollBusy=false;}
 }
-setInterval(poll,12);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+function poll(){
+ if(document.hidden)return Promise.resolve();
+ if(pendingPoll)return pendingPoll;
+ pendingPoll=pullOnce().finally(()=>{pendingPoll=null;});
+ return pendingPoll;
+}
+let pollTimer=null;
+function schedulePoll(delay){
+ clearTimeout(pollTimer);
+ pollTimer=setTimeout(async()=>{try{await poll();}finally{schedulePoll(document.hidden?1000:(running||armed||connected?16:300));}},delay);
+}
+function startMIDIWatch(){schedulePoll(700);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startMIDIWatch,{once:true});else startMIDIWatch();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedulePoll(250);else schedulePoll(1000);});
 window.CantoriaMIDIFollow={
  parseChord,isPlaying,get tolerance(){return tolerance;},setTolerance(value){tolerance=clamp(Number(value)||0,0,100);try{localStorage.setItem('cantoria-midi-tolerance',String(tolerance));}catch(_){}},get connected(){return connected;},
  setScore(id,items,callback){if(songID!==id){songID=id;cursor=0;candidate=-1;}score=items||[];chordCache=score.map(item=>parseChord(item.label));pageCallback=callback;cursor=clamp(cursor,0,Math.max(0,score.length-1));highlight();},
