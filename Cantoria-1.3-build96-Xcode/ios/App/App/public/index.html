@@ -2729,7 +2729,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:104};
+const releaseInfo={version:'1.3',build:105};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -2747,6 +2747,38 @@ function notify(message){state.toast=message;clearTimeout(toastTimer);render();t
 function persist(){if(state.songId)refreshDetectedKey(currentSong());if(!saveStore(store))notify('Memoria del browser non disponibile: esporta un backup dei dati.');}
 function currentSong(){return store.songs.find(x=>x.id===state.songId);}
 function currentMass(){return store.masses.find(x=>x.id===state.massId);}
+// The song owns its library metadata; the Mass item owns its assigned slot.
+function editableSongMassItem(song){
+ const mass=currentMass();
+ if(!song||!mass||mass.celebratedAt||!state.massItemId)return null;
+ return (mass.items||[]).find(item=>item.id===state.massItemId&&item.songId===song.id)||null;
+}
+function songMetaDraftFor(song){
+ const item=editableSongMassItem(song);
+ const assigned=String(item?.label||'').trim();
+ const role=assigned&&assigned.toLowerCase()!=='canto'?assigned:(song.liturgicalRole||song.liturgicalFunction||'');
+ return {songId:song.id,title:song.title||'',author:song.author||'',liturgicalRole:role};
+}
+function saveSongMetadata(song,title,author,liturgicalRole){
+ const item=editableSongMassItem(song);
+ const fields=['title','author','liturgicalRole','liturgicalFunction','savedAt'];
+ const previous=fields.map(key=>({key,exists:Object.hasOwn(song,key),value:song[key]}));
+ const previousLabel=item?.label;
+ song.title=title.slice(0,160);
+ song.author=author.slice(0,160);
+ song.liturgicalRole=liturgicalRole.slice(0,90);
+ // Keep legacy imported classifications consistent, including clearing a role.
+ if(Object.hasOwn(song,'liturgicalFunction'))song.liturgicalFunction=song.liturgicalRole;
+ if(item)item.label=song.liturgicalRole;
+ song.savedAt=new Date().toISOString();
+ if(!saveStore(store)){
+  for(const field of previous){if(field.exists)song[field.key]=field.value;else delete song[field.key];}
+  if(item){if(previousLabel===undefined)delete item.label;else item.label=previousLabel;}
+  return false;
+ }
+ return true;
+}
+
 function go(view){flowReaderId=null;window.CantoriaMIDIFollow?.reset();state.view=view;state.songId=null;state.modal=null;render();}
 function inferSongKey(song){
  return window.CantoriaHarmony?.analyze(song)?.key||'';
@@ -3316,7 +3348,7 @@ function captureHTML(){
       <div class="field capture-liturgical-field"><label for="photoSongLiturgicalRole">Funzione liturgica</label>
        <select id="photoSongLiturgicalRole" name="photoSongLiturgicalRole" aria-label="Funzione liturgica del canto">
         <option value="">Seleziona un momento liturgico</option>
-        ${['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale'].map(role=>`<option value="${escapeAttr(role)}" ${state.photoLiturgicalRole===role?'selected':''}>${escape(role)}</option>`).join('')}
+        ${momentOptions.map(role=>`<option value="${escapeAttr(role)}" ${state.photoLiturgicalRole===role?'selected':''}>${escape(role)}</option>`).join('')}
        </select></div>
       ${photoOcrFormHTML(false)}
       <p class="photo-draft-notice">Titolo e autore vengono riconosciuti dalla foto quando leggibili. La foto originale resta associata al brano.</p>
@@ -3548,7 +3580,9 @@ function modalHTML(){const m=state.modal;
   const hasScore=!!song.sections?.length,hasPhoto=!!song.photoData;
   const noScore=hasScore?'':' disabled aria-disabled="true"';
   const noPhoto=hasPhoto?'':' disabled aria-disabled="true"';
-  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:{songId:song.id,title:song.title||'',author:song.author||'',liturgicalRole:song.liturgicalRole||''};
+  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
+  const momentOptions=['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale'];
+  if(draft.liturgicalRole&&!momentOptions.includes(draft.liturgicalRole))momentOptions.push(draft.liturgicalRole);
   return `<div class="modal-shade"><div class="modal-card song-options song-options-compact" role="dialog" aria-modal="true" aria-label="Impostazioni brano">
     <div class="song-options-header"><h2>Impostazioni brano</h2><button type="button" class="song-close" data-action="close-modal" aria-label="Chiudi">×</button></div>
     <div class="song-transport" aria-label="Tonalità e trasporto"><button type="button" class="song-transport-btn" data-action="shift-down" aria-label="Abbassa di un semitono">−</button><button type="button" class="song-transport-key" data-action="reset-shift" aria-label="Tonalità attuale, tocca per azzerare il trasporto"><strong>${escape(describeTonality(song,state.shift))}</strong><small>${song.keySource==='manual'?'Impostata manualmente':song.keySource==='auto-harmony'?'Proposta automatica':'Tonalità del brano'} · ${state.shift>0?'+':''}${state.shift}</small></button><button type="button" class="song-transport-btn" data-action="shift-up" aria-label="Alza di un semitono">+</button></div>
@@ -4216,7 +4250,7 @@ root.addEventListener('click',e=>{
  }
  if(action==='song-add-mass'){
  const song=currentSong();if(!song)return;
- state.songMetaDraft={songId:song.id,title:root.querySelector('#songTitleEdit')?.value??song.title,author:root.querySelector('#songAuthorEdit')?.value??song.author,liturgicalRole:root.querySelector('#songLiturgicalRoleEdit')?.value??song.liturgicalRole};
+ state.songMetaDraft={songId:song.id,title:root.querySelector('#songTitleEdit')?.value??song.title,author:root.querySelector('#songAuthorEdit')?.value??song.author,liturgicalRole:root.querySelector('#songLiturgicalRoleEdit')?.value??songMetaDraftFor(song).liturgicalRole};
  state.modal={type:'song-add-mass'};render();return;
  }
  if(action==='song-add-mass-back'){state.modal={type:'song-options'};render();return;}
@@ -4249,7 +4283,7 @@ root.addEventListener('click',e=>{
   render();return;
  }
  if(action==='read-song'){openSong(el.dataset.song);return;}
- if(action==='edit-library-song'){const id=el.dataset.song;const song=store.songs.find(x=>x.id===id);if(!song)return;openSong(id);state.songMetaDraft={songId:id,title:song.title||'',author:song.author||'',liturgicalRole:song.liturgicalRole||''};state.modal={type:'song-options'};render();return;}
+ if(action==='edit-library-song'){const id=el.dataset.song;const song=store.songs.find(x=>x.id===id);if(!song)return;openSong(id);state.songMetaDraft=songMetaDraftFor(song);state.modal={type:'song-options'};render();return;}
  if(action==='reset-mass-item-used'){
   const mass=currentMass();if(!mass||mass.celebratedAt)return;
   const item=mass.items?.find(x=>x.id===el.dataset.item);if(!item?.usedAt)return;
@@ -4259,7 +4293,7 @@ root.addEventListener('click',e=>{
  }
  if(action==='read-mass-song'){const x=currentMass()?.items.find(i=>i.id===el.dataset.item);if(x)openSong(x.songId,x.shift,x.id);return;}
  if(action==='next-page'||action==='prev-page'){state.page+=action==='next-page'?1:-1;render();return;}
- if(action==='song-options'){const song=currentSong();if(!song)return;state.songMetaDraft={songId:song.id,title:song.title||'',author:song.author||'',liturgicalRole:song.liturgicalRole||''};state.modal={type:'song-options'};render();return;}
+ if(action==='song-options'){const song=currentSong();if(!song)return;state.songMetaDraft=songMetaDraftFor(song);state.modal={type:'song-options'};render();return;}
  if(action==='follow-source'||action==='follow-play'){window.CantoriaMIDIFollow?.toggle().catch(err=>notify(err.message));return;}
  if(action==='follow-rewind'){window.CantoriaMIDIFollow?.rewind();if(state.page!==0){state.page=0;render();}requestAnimationFrame(()=>document.getElementById('readerStage')?.scrollTo({top:0,behavior:'smooth'}));return;}
  if(action==='review-chords'){const song=currentSong();for(let si=0;si<(song?.sections||[]).length;si++)for(let li=0;li<(song.sections[si].lines||[]).length;li++){const ai=(song.sections[si].lines[li].anchors||[]).findIndex(a=>(a.needsReview||a.unresolved)&&!a.verified);if(ai>=0){openChordModal(si,li,ai);render();return;}}if(song?.photoData){state.modal={type:'photo-source'};render();}else notify('Nessun accordo incerto trovato.');return;}
@@ -4303,22 +4337,15 @@ root.addEventListener('click',e=>{
    const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:null;
    const title=String(root.querySelector('#songTitleEdit')?.value??draft?.title??song.title??'').trim();
    const author=String(root.querySelector('#songAuthorEdit')?.value??draft?.author??song.author??'').trim();
-   const liturgicalRole=String(root.querySelector('#songLiturgicalRoleEdit')?.value??draft?.liturgicalRole??song.liturgicalRole??'').trim();
+   const liturgicalRole=String(root.querySelector('#songLiturgicalRoleEdit')?.value??draft?.liturgicalRole??songMetaDraftFor(song).liturgicalRole??'').trim();
    if(!title){notify('Inserisci un titolo prima di salvare.');return;}
-   const previous={title:song.title,author:song.author,liturgicalRole:song.liturgicalRole,liturgicalSeasons:song.liturgicalSeasons,savedAt:song.savedAt};
-
-   song.title=title.slice(0,160);
-   song.author=author.slice(0,160);
-   song.liturgicalRole=liturgicalRole.slice(0,90);
-
-   song.savedAt=new Date().toISOString();
-   if(!saveStore(store)){
-    Object.assign(song,previous);
+   const inMass=!!editableSongMassItem(song);
+   if(!saveSongMetadata(song,title,author,liturgicalRole)){
     notify('Salvataggio non riuscito: memoria insufficiente.');return;
    }
    state.songMetaDraft=null;
    state.modal=null;
-   notify('Dati e periodi liturgici salvati in Biblioteca.');return;
+   notify(inMass?'Brano e momento liturgico aggiornati nella Messa e in Biblioteca.':'Dati del brano salvati in Biblioteca.');return;
   }
  if(action==='show-key-analysis'){state.modal={type:'key-analysis'};render();return;}
  if(action==='edit-tonality'){state.modal={type:'tonality-edit'};render();return;}
@@ -4347,7 +4374,7 @@ root.addEventListener('click',e=>{
   return;
  }
  if(action==='reuse-mass'){state.modal={type:'reuse-mass',massId:el.dataset.mass||state.massId};render();return;}
- if(action==='finish-mass'){const m=currentMass();if(m&&!m.celebratedAt){m.celebratedAt=new Date().toISOString();if(!m.date)m.date=new Date().toLocaleDateString('sv-SE');m.items=(m.items||[]).map(item=>{const song=store.songs.find(x=>x.id===item.songId);return {...item,archiveTitle:song?.title||'Canto non disponibile',archiveAuthor:song?.author||'',archiveLiturgicalRole:song?.liturgicalRole||''};});persist();render();}return;}
+ if(action==='finish-mass'){const m=currentMass();if(m&&!m.celebratedAt){m.celebratedAt=new Date().toISOString();if(!m.date)m.date=new Date().toLocaleDateString('sv-SE');m.items=(m.items||[]).map(item=>{const song=store.songs.find(x=>x.id===item.songId);return {...item,archiveTitle:song?.title||'Canto non disponibile',archiveAuthor:song?.author||'',archiveLiturgicalRole:item.label||song?.liturgicalRole||song?.liturgicalFunction||''};});persist();render();}return;}
  if(action==='reopen-mass'){const m=currentMass();if(m){delete m.celebratedAt;persist();render();}return;}
  if(action==='back-masses'){state.massId=null;render();return;}
  if(action==='import-to-mass'){if(currentMass()&&!currentMass().celebratedAt)document.getElementById('massSongImportInput')?.click();return;}
@@ -4444,7 +4471,7 @@ root.addEventListener('keydown',e=>{const card=e.target.closest('.library-song-c
 root.addEventListener('input',e=>{
  if(e.target.id==='songTitleEdit'||e.target.id==='songAuthorEdit'||e.target.id==='songLiturgicalRoleEdit'){
  const song=currentSong();if(!song)return;
- const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:{songId:song.id,title:song.title||'',author:song.author||'',liturgicalRole:song.liturgicalRole||''};
+ const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
  draft[e.target.id==='songTitleEdit'?'title':e.target.id==='songAuthorEdit'?'author':'liturgicalRole']=e.target.value;
  state.songMetaDraft=draft;return;
 }if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
