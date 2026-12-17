@@ -2729,7 +2729,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:105};
+const releaseInfo={version:'1.3',build:106};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3599,7 +3599,7 @@ function modalHTML(){const m=state.modal;
     <div class="song-options-grid">
       <button type="button" class="song-option-tile" data-action="choose-section-text"${noScore}><span aria-hidden="true">✎</span><span>Modifica testo delle strofe</span></button>
       <button type="button" class="song-option-tile" data-action="band-colors"${noScore}><span aria-hidden="true">◒</span><span>Colori pill e accordi</span></button>
-      <button type="button" class="song-option-tile" data-action="song-add-mass"><span aria-hidden="true">✝+</span><span>Aggiungi a una Messa</span></button>
+      <button type="button" class="song-option-tile" data-action="song-add-mass"><span>Aggiungi a una Messa</span></button>
       <button type="button" class="song-option-tile" data-action="pdf-share"${noScore}><span aria-hidden="true">▤</span><span>Esporta PDF</span></button>
       <button type="button" class="song-option-tile" data-action="share-song"><span aria-hidden="true">⇧</span><span>Esporta brano</span></button>
       <button type="button" class="song-option-tile" data-action="ask-reparse-photo"${noPhoto}><span aria-hidden="true">◎</span><span>Riconosci di nuovo dalla fotografia</span></button>
