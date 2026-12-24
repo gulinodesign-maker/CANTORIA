@@ -87,6 +87,7 @@ open class CantoriaBridgeViewController: CAPBridgeViewController {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(CantoriaMIDIPlugin())
         bridge?.registerPluginInstance(CantoriaPDFPlugin())
+        bridge?.registerPluginInstance(CantoriaOCRLocalPlugin())
     }
 }
 
@@ -276,6 +277,109 @@ public class CantoriaPDFPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             let image = "data:image/jpeg;base64," + jpeg.base64EncodedString()
             DispatchQueue.main.async { call.resolve(["pageCount": count, "image": image]) }
+        }
+    }
+}
+
+
+// CANTORIA_BUILD111_LOCAL_OCR: Vision reads only the user-selected raster locally.
+import Vision
+
+@objc(CantoriaOCRLocalPlugin)
+public class CantoriaOCRLocalPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "CantoriaOCRLocalPlugin"
+    public let jsName = "CantoriaOCRLocal"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "recognize", returnType: CAPPluginReturnPromise)
+    ]
+    private let queue = DispatchQueue(label: "it.cantoria.local.ocr", qos: .userInitiated)
+
+    @objc public func recognize(_ call: CAPPluginCall) {
+        let prefix = "data:image/jpeg;base64,"
+        guard let image = call.getString("image"), image.hasPrefix(prefix), image.count <= 2_100_000 else {
+            call.reject("Immagine OCR non valida.")
+            return
+        }
+        queue.async {
+            func reject(_ message: String) {
+                DispatchQueue.main.async { call.reject(message) }
+            }
+            guard let data = Data(base64Encoded: String(image.dropFirst(prefix.count))),
+                  let raster = UIImage(data: data)?.cgImage,
+                  raster.width > 0, raster.height > 0 else {
+                reject("Immagine OCR non leggibile.")
+                return
+            }
+            do {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["it-IT", "en-US"]
+                // Automatic language correction can corrupt chord symbols.
+                request.usesLanguageCorrection = false
+                let handler = VNImageRequestHandler(cgImage: raster, orientation: .up, options: [:])
+                try handler.perform([request])
+                let width = CGFloat(raster.width), height = CGFloat(raster.height)
+                func bbox(_ rect: CGRect) -> JSObject {
+                    [
+                        "x0": Double(rect.minX * width),
+                        "y0": Double((1 - rect.maxY) * height),
+                        "x1": Double(rect.maxX * width),
+                        "y1": Double((1 - rect.minY) * height)
+                    ]
+                }
+                let observations = (request.results ?? []).sorted {
+                    if abs($0.boundingBox.midY - $1.boundingBox.midY) < 0.003 {
+                        return $0.boundingBox.minX < $1.boundingBox.minX
+                    }
+                    return $0.boundingBox.midY > $1.boundingBox.midY
+                }
+                let tokenizer = try NSRegularExpression(pattern: "\\S+")
+                var words: [JSObject] = [], textRows: [String] = []
+                for observation in observations {
+                    guard let candidate = observation.topCandidates(1).first else { continue }
+                    let text = candidate.string
+                    let matches = tokenizer.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                    var rowWords: [String] = []
+                    for match in matches {
+                        guard let range = Range(match.range, in: text) else { continue }
+                        // Never fabricate a word rectangle when Vision could not localize it.
+                        guard let wordBox = try? candidate.boundingBox(for: range) else { continue }
+                        let rect = wordBox.boundingBox
+                        guard rect.width > 0, rect.height > 0 else { continue }
+                        let token = String(text[range])
+                        var symbols: [JSObject] = []
+                        var cursor = range.lowerBound
+                        var previousX: CGFloat = -.greatestFiniteMagnitude
+                        var reliableSymbols = true
+                        while cursor < range.upperBound {
+                            let next = text.index(after: cursor)
+                            guard let symbolBox = try? candidate.boundingBox(for: cursor..<next) else {
+                                reliableSymbols = false; break
+                            }
+                            let r = symbolBox.boundingBox
+                            // Vision may return a whole-word rectangle for each grapheme.
+                            // In that case do not represent it as exact character geometry.
+                            if r.width <= 0 || r.height <= 0 || r.midX <= previousX {
+                                reliableSymbols = false; break
+                            }
+                            previousX = r.midX
+                            symbols.append(["text": String(text[cursor..<next]), "bbox": bbox(r)])
+                            cursor = next
+                        }
+                        if !reliableSymbols { symbols = [] }
+                        words.append(["text": token, "bbox": bbox(rect),
+                                      "confidence": Double(candidate.confidence) * 100,
+                                      "symbols": symbols])
+                        rowWords.append(token)
+                    }
+                    if !rowWords.isEmpty { textRows.append(rowWords.joined(separator: " ")) }
+                }
+                guard !words.isEmpty else { reject("Nessuna parola localizzata nello spartito."); return }
+                let result: JSObject = ["text": textRows.joined(separator: "\n"), "words": words]
+                DispatchQueue.main.async { call.resolve(result) }
+            } catch {
+                reject("OCR locale: " + error.localizedDescription)
+            }
         }
     }
 }
