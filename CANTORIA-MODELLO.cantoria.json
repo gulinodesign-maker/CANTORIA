@@ -1,0 +1,35 @@
+{
+  "format": "cantoria-song",
+  "formatVersion": 1,
+  "exportedAt": "2026-12-24T09:04:26.690Z",
+  "song": {
+    "id": "cantoria-modello-tecnico-v1",
+    "title": "Modello tecnico — non è uno spartito",
+    "subtitle": "Esempio neutro per verificare il formato",
+    "key": "",
+    "source": "Modello tecnico senza un brano reale",
+    "verified": false,
+    "sections": [
+      {
+        "id": "section-example",
+        "kind": "verse",
+        "name": "ESEMPIO TECNICO",
+        "lines": [
+          {
+            "marked": "E|sem|pio tec|ni|co",
+            "anchors": [
+              {
+                "slot": 2,
+                "chord": "DO",
+                "anchorCharacterIndex": 4
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "author": "",
+    "liturgicalRole": "",
+    "savedAt": "2026-12-24T09:04:26.690Z"
+  }
+}
