@@ -2584,6 +2584,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 .capture-pdf-page select{width:100%;min-height:40px}
 .capture-progress progress{width:100%;height:12px;accent-color:var(--liturgical-primary,#194638)}
 .capture-cancel{width:100%;min-height:44px;margin-top:8px;box-sizing:border-box}
+.capture-final-actions{max-width:680px;width:100%;margin:12px auto 0;display:grid;gap:8px;box-sizing:border-box}
+.capture-final-actions>button{width:100%;min-height:44px;margin:0!important;box-sizing:border-box}
+.capture-final-actions>button:disabled{opacity:.55}
  .capture-progress #captureProgressPercent{text-align:right;font-size:13px;font-weight:650}
 .capture-progress #captureProgressStage,.capture-message{font-size:14px;line-height:1.4}
 .capture-photo-card>.photo-draft-preview{display:block;margin:12px auto;max-width:100%;max-height:42vh;object-fit:contain}
@@ -2761,7 +2764,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:112};
+const releaseInfo={version:'1.3',build:113};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3294,6 +3297,7 @@ function toggleAiAcquisition(button){
 }
 
 // Build 111: native source picker opens directly from each acquisition mode.
+const CAPTURE_LITURGICAL_ROLES=Object.freeze(['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale']);
 let captureMode='',capturePendingMode='',captureLoading=false,captureEpoch=0,capturePdf=null,captureMessage='';
 let captureOcrProgress=0,captureOcrStage='',captureLoadingStage='',ocrRunId=0,activeOcrWorker=null;
 const CAPTURE_READ_TIMEOUT=15000,CAPTURE_RENDER_TIMEOUT=20000;
@@ -3364,7 +3368,22 @@ function captureProgressHTML(){
  if(!captureLoading&&!state.ocrBusy)return '';
  const stage=captureLoading?(captureLoadingStage||'Preparazione del documento…'):(captureOcrStage||state.ocrStatus||'Preparazione OCR…');
  const value=captureLoading||captureOcrIndeterminate?null:captureOcrProgress;
- return '<div class="capture-progress" role="status"><span id="captureProgressStage">'+escape(stage)+'</span><progress id="captureProgressBar" max="100"'+(value===null?'':' value="'+value+'"')+'></progress><span id="captureProgressPercent">'+(value===null?'':value+'%')+'</span><button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
+ return '<div class="capture-progress" role="status"><span id="captureProgressStage">'+escape(stage)+'</span><progress id="captureProgressBar" max="100"'+(value===null?'':' value="'+value+'"')+'></progress><span id="captureProgressPercent">'+(value===null?'':value+'%')+'</span></div>';
+}
+function manualScoreReady(){
+ const draft=String(state.ocrText||'').trim();
+ return !state.ocrBusy&&!captureLoading&&!!draft&&!!state.geometryDraft?.hasGeometry&&
+  !!state.geometryDraft.sections?.some(sec=>sec.lines?.length)&&draft===state.geometryRawText;
+}
+function manualConfirmActionsHTML(busy=false){
+ const ready=!busy&&manualScoreReady();
+ return '<div class="capture-final-actions">'+
+  '<button id="manualCaptureConfirm" type="'+(busy?'button':'submit')+'" class="primary-btn photo-save" name="photoMode" value="score"'+(ready?'':' disabled')+'>Conferma</button>'+
+  '<button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
+}
+function capturePendingActionsHTML(){
+ if(captureMode==='manual')return manualConfirmActionsHTML(true);
+ return '<div class="capture-final-actions"><button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function setCaptureOCRProgress(value,stage){
  captureOcrProgress=Math.max(captureOcrProgress,Math.min(100,Math.max(0,Math.round(Number(value)||0))));
@@ -3398,8 +3417,9 @@ function showCaptureReading(){
  const card=document.querySelector?.('.capture-photo-card');
  if(!card){render();return;}
  card.querySelectorAll('.photo-capture-choice').forEach(button=>button.disabled=true);
- card.querySelectorAll('.capture-progress,.capture-message,.capture-pdf-page,.photo-draft-form,.photo-draft-preview,.ai-acquisition-panel').forEach(node=>node.remove());
+ card.querySelectorAll('.capture-progress,.capture-message,.capture-pdf-page,.photo-draft-form,.photo-draft-preview,.ai-acquisition-panel,.capture-final-actions').forEach(node=>node.remove());
  card.querySelector('.photo-capture-actions')?.insertAdjacentHTML('afterend',captureProgressHTML());
+ card.insertAdjacentHTML('beforeend',capturePendingActionsHTML());
 }
 function captureStillCurrent(epoch,mode){return captureEpoch===epoch&&captureMode===mode&&state.view==='capture'&&!state.songId;}
 function validCaptureImage(image){return typeof image==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)&&image.length<=2100000;}
@@ -3464,8 +3484,7 @@ async function selectCapturePdfPage(page){
 
 function photoOcrFormHTML(inReader=false) {
  const draft=String(state.ocrText||'');
- const ready=draft.trim().length>0&&!!state.geometryDraft?.hasGeometry&&
-  state.geometryDraft.sections?.some(s=>s.lines?.length)&&draft.trim()===state.geometryRawText;
+ const ready=manualScoreReady();
  return '<section class="photo-ocr-panel" aria-label="Riconoscimento foto">' +
   (inReader?'<div class="ai-acquisition-actions">':'') +
   '<button type="button" class="primary-btn photo-ocr-start" data-action="recognize-photo"' +
@@ -3480,7 +3499,6 @@ function photoOcrFormHTML(inReader=false) {
   (inReader ?
     '<button type="button" class="primary-btn photo-save" data-action="convert-ocr-photo"' + (!ready?' disabled':'') + '>Crea partitura modificabile</button>' +
     '<button type="button" class="outline-btn photo-save" data-action="save-ocr-text">Salva solo trascrizione</button>' :
-    '<button type="submit" class="primary-btn photo-save" name="photoMode" value="score"' + (!ready?' disabled':'') + '>Crea partitura modificabile</button>' +
     '<button type="submit" class="outline-btn photo-save" name="photoMode" value="photo"' + (state.ocrBusy?' disabled':'') + '>Salva solo la foto</button>') +
   '<p class="photo-draft-notice">Allineamento geometrico sperimentale: i simboli e le posizioni incerti sono da verificare sulla fotografia. Senza coordinate OCR non viene inventata una collocazione. Non riconosce le note sul pentagramma.</p>' +
   '</section>';
@@ -3500,6 +3518,7 @@ async function recognizePhotoText(replaceExisting=false){
  const image=state.songId?currentSong()?.photoData:state.photoURL;
  if(!image){notify('Prima scatta o scegli una foto.');return;}
  captureOcrProgress=0;captureOcrIndeterminate=true;captureOcrStage='Preparazione OCR…';state.ocrBusy=true;state.ocrStatus='Preparazione OCR…';
+ if(!state.songId){state.geometryDraft=null;state.geometryRawText='';}
  let worker,result,engine='tesseract-bbox',jobActive=true;
  const job=++ocrRunId;
  const sourceSongId=state.songId;
@@ -3527,7 +3546,7 @@ async function recognizePhotoText(replaceExisting=false){
     state.ocrStatus='Preparazione OCR italiano e inglese…';
    const status=document.getElementById('ocrStatus');
    if(status)status.textContent=state.ocrStatus;
-   if(message.status==='recognizing text'&&typeof message.progress==='number')setCaptureOCRProgress(message.progress*100,state.ocrStatus);
+   if(message.status==='recognizing text'&&typeof message.progress==='number')setCaptureOCRProgress(message.progress*90,state.ocrStatus);
    else if(captureOcrProgress===0)setCaptureOCRProgress(0,state.ocrStatus);
    }}),60000,'Preparazione del motore OCR scaduta',late=>{try{Promise.resolve(late?.terminate()).catch(()=>{});}catch(_){}});
    if(!stillCurrent())return;
@@ -3537,8 +3556,8 @@ async function recognizePhotoText(replaceExisting=false){
    result=await boundedOCR(worker.recognize(image,{}, {text:true,blocks:true}),90000,'Lettura dello spartito scaduta');
   }
   if(!stillCurrent())return;
-  captureOcrIndeterminate=false;
-  setCaptureOCRProgress(100,'Lettura completata · verifica degli accordi…');
+  captureOcrIndeterminate=true;
+  setCaptureOCRProgress(90,'Lettura completata · verifica degli accordi…');
   // Ignore stale OCR if the user has chosen a different photograph.
   if(!stillCurrent())return;
   const metadata=window.CantoriaMetadata?.analyze(result.data)||null;
@@ -3589,7 +3608,7 @@ async function recognizePhotoText(replaceExisting=false){
  }finally{
   jobActive=false;
   if(worker){if(activeOcrWorker===worker)activeOcrWorker=null;releaseOcrWorker(worker);}
-  if(job===ocrRunId){captureOcrIndeterminate=false;state.ocrBusy=false;render();}
+  if(job===ocrRunId){captureOcrIndeterminate=false;state.ocrBusy=false;captureOcrProgress=state.geometryDraft?.hasGeometry?100:0;render();}
  }
 }
 
@@ -3617,10 +3636,12 @@ function captureHTML(){
       <div class="field capture-liturgical-field"><label for="photoSongLiturgicalRole">Funzione liturgica</label>
        <select id="photoSongLiturgicalRole" name="photoSongLiturgicalRole" aria-label="Funzione liturgica del canto">
         <option value="">Seleziona un momento liturgico</option>
-        ${momentOptions.map(role=>`<option value="${escapeAttr(role)}" ${state.photoLiturgicalRole===role?'selected':''}>${escape(role)}</option>`).join('')}
+        ${CAPTURE_LITURGICAL_ROLES.map(role=>`<option value="${escapeAttr(role)}" ${state.photoLiturgicalRole===role?'selected':''}>${escape(role)}</option>`).join('')}
        </select></div>
       ${photoOcrFormHTML(false)}
+      ${manualConfirmActionsHTML()}
      </form>`:''}
+   ${busy?capturePendingActionsHTML():''}
   </section>`;
 }
 function updateDiagnosticPanel(data){
@@ -4725,7 +4746,9 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
   if(form.id==='tonalityForm'){const song=currentSong();if(song){song.key=String(f.get('songKey')||'');song.keySource='manual';persist();}state.modal=null;render();return;}
   if(form.id==='photoSongForm'){
   if(!state.photoURL){notify('Prima scegli una fotografia.');return;}
-  const mode=e.submitter?.value==='score'?'score':'photo';
+  if(state.ocrBusy||captureLoading)return;
+  const mode=e.submitter?.value==='photo'?'photo':'score';
+  if(mode==='score'&&!manualScoreReady()){notify('Conferma disponibile quando testo e coordinate sono pronti. Rileggi lo spartito oppure salva solo la foto.');return;}
   const scanned=state.ocrText.trim().slice(0,20000);
   let sections=[];
   if(mode==='score'){try{sections=photoSectionsFromText(scanned);}catch(err){notify(err.message);return;}}
@@ -4752,7 +4775,7 @@ root.addEventListener('input',e=>{
  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
  draft[e.target.id==='songTitleEdit'?'title':e.target.id==='songAuthorEdit'?'author':'liturgicalRole']=e.target.value;
  state.songMetaDraft=draft;return;
-}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
+}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!manualScoreReady();return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
 root.addEventListener('cancel',e=>{if(e.target.id==='photoFileInput')capturePendingMode='';},true);
 root.addEventListener('change',async e=>{
  if(e.target.id==='liturgicalRite'){liturgicalRite=e.target.value==='ambrosian'?'ambrosian':'roman';try{localStorage.setItem(LITURGICAL_RITE_KEY,liturgicalRite);}catch(_){}render();return;}
