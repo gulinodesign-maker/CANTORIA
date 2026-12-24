@@ -2570,6 +2570,22 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 #flowReader .flow-reader-footer{display:flex;justify-content:space-between;gap:8px;padding-top:6px}
 #flowReader .flow-reader-footer button{white-space:normal}
 @media(orientation:portrait){.reader-layer:has(.reader-flow-toggle) .reader-title{align-self:flex-end!important;padding:0 12px 8px!important}.reader-layer:has(.reader-flow-toggle) .reader-toolbar-right{gap:4px!important}.reader-layer .reader-flow-toggle{flex-basis:36px!important;min-width:36px!important;width:36px!important}}
+</style><style id="cantoria-build108-ai">
+.ai-acquisition-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+.ai-acquisition-actions .photo-ocr-start,.ai-acquisition-actions .ai-acquisition-toggle{width:100%;margin:0;min-height:44px;white-space:normal;line-height:1.25;text-align:center;padding:10px 8px}
+.ai-acquisition-panel{margin:12px 0;padding:14px;border:1px solid #d5cfbf;border-radius:12px;background:var(--ivory,#faf7ee);color:var(--forest,#194638);text-align:left}
+.ai-acquisition-panel[hidden]{display:none!important}
+.ai-acquisition-panel h3{margin:0 0 12px;font-size:16px}
+.ai-acquisition-panel label{display:block;font-weight:600;font-size:14px}
+.ai-acquisition-panel input[type="range"]{display:block;width:100%;margin:12px 0 3px;accent-color:var(--liturgical-primary,#194638);min-height:32px}
+.ai-level-ticks{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;font-size:12px}
+.ai-level-ticks span:first-child{text-align:left}.ai-level-ticks span:last-child{text-align:right}
+.ai-level-ticks [aria-current="true"]{font-weight:700;color:var(--liturgical-primary,#194638)}
+.ai-acquisition-metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 10px}
+.ai-acquisition-metrics span{display:block;font-size:12px}.ai-acquisition-metrics strong{display:block;font-size:16px;margin-top:3px;overflow-wrap:anywhere}
+.ai-acquisition-panel .ai-activation-note{font-size:13px;line-height:1.4;margin:8px 0 12px}
+.ai-acquisition-panel .ai-start{width:100%;min-height:44px;opacity:.65}
+.ai-capture-before-photo{max-width:680px;margin:12px auto;width:100%}.ai-capture-before-photo>.ai-acquisition-toggle{width:100%;min-height:44px}
 </style></head>
 <body>
   <div id="app"></div>
@@ -2729,7 +2745,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:106};
+const releaseInfo={version:'1.3',build:108};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3217,13 +3233,56 @@ function loadOcrLibrary(){
  }).catch(err=>{ocrScriptPromise=null;throw err;});
  return ocrScriptPromise;
 }
+// Build 108: selectable AI acquisition UI; no inference until official account authorization.
+const AI_ACQUISITION_LEVELS=Object.freeze([
+ Object.freeze({name:'Luna',compute:'Essenziale'}),
+ Object.freeze({name:'Terra',compute:'Intermedia'}),
+ Object.freeze({name:'Sol',compute:'Alta'}),
+ Object.freeze({name:'Astra',compute:'Massima'})
+]);
+let aiAcquisitionLevel=2,aiAcquisitionOpen=false;
+function aiLevelSelection(value){
+ const numeric=Number(value);
+ return Number.isInteger(numeric)&&numeric>=0&&numeric<AI_ACQUISITION_LEVELS.length?numeric:2;
+}
+function aiAcquisitionToggleHTML(){
+ return '<button type="button" class="outline-btn ai-acquisition-toggle" data-action="toggle-ai-acquisition" aria-controls="aiAcquisitionPanel" aria-expanded="'+aiAcquisitionOpen+'">✦ Acquisizione AI</button>';
+}
+function aiAcquisitionPanelHTML(){
+ const level=AI_ACQUISITION_LEVELS[aiAcquisitionLevel];
+ return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel" aria-label="Acquisizione AI"'+(aiAcquisitionOpen?'':' hidden')+'>'+
+  '<h3>Motore AI</h3><label for="aiAcquisitionLevel">Potenza di calcolo richiesta</label>'+
+  '<input type="range" id="aiAcquisitionLevel" min="0" max="3" step="1" value="'+aiAcquisitionLevel+'" aria-valuetext="'+level.name+' — '+level.compute+'" />'+
+  '<div class="ai-level-ticks" aria-hidden="true">'+AI_ACQUISITION_LEVELS.map((item,i)=>'<span data-ai-level="'+i+'" aria-current="'+(i===aiAcquisitionLevel)+'">'+item.name+'</span>').join('')+'</div>'+
+  '<div class="ai-acquisition-metrics" aria-live="polite"><div><span>Livello selezionato</span><strong id="aiAcquisitionSelection">'+level.name+' · '+level.compute+'</strong></div><div><span>Costo stimato</span><strong id="aiAcquisitionCost">Non disponibile</strong></div></div>'+
+  '<p class="ai-activation-note" role="status">In attesa dell’autorizzazione OpenAI. Il livello è una preferenza: la disponibilità dei modelli e il costo saranno verificati sul tuo account prima di inviare la foto. Nessun addebito e nessun invio in questa versione.</p>'+
+  '<button type="button" class="primary-btn ai-start" disabled>Avvia analisi AI</button></section>';
+}
+function setAiAcquisitionLevel(value,rootNode){
+ aiAcquisitionLevel=aiLevelSelection(value);
+ const level=AI_ACQUISITION_LEVELS[aiAcquisitionLevel];
+ const slider=rootNode.querySelector('#aiAcquisitionLevel');
+ if(slider){slider.value=String(aiAcquisitionLevel);slider.setAttribute('aria-valuetext',level.name+' — '+level.compute);}
+ const selection=rootNode.querySelector('#aiAcquisitionSelection');
+ if(selection)selection.textContent=level.name+' · '+level.compute;
+ rootNode.querySelectorAll('[data-ai-level]').forEach(node=>node.setAttribute('aria-current',String(Number(node.dataset.aiLevel)===aiAcquisitionLevel)));
+}
+function toggleAiAcquisition(button){
+ const panel=document.getElementById('aiAcquisitionPanel');
+ if(!panel)return;
+ aiAcquisitionOpen=!aiAcquisitionOpen;
+ panel.hidden=!aiAcquisitionOpen;
+ button.setAttribute('aria-expanded',String(aiAcquisitionOpen));
+}
+
 function photoOcrFormHTML(inReader=false) {
  const draft=String(state.ocrText||'');
  const ready=draft.trim().length>0&&!!state.geometryDraft?.hasGeometry&&
   state.geometryDraft.sections?.some(s=>s.lines?.length)&&draft.trim()===state.geometryRawText;
  return '<section class="photo-ocr-panel" aria-label="Riconoscimento foto">' +
+  '<div class="ai-acquisition-actions">' +
   '<button type="button" class="primary-btn photo-ocr-start" data-action="recognize-photo"' +
-  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Riconosci accordi dalla foto') + '</button>' +
+  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Acquisizione classica') + '</button>' + aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML() +
    '<p class="photo-ocr-status" id="ocrStatus" aria-live="polite">' +
   escape(state.ocrStatus||'Dopo la lettura, correggi le parole e gli accordi.') + '</p>' +
   '<div class="field"><label for="photoOcrText">Trascrizione da verificare</label>' +
@@ -3337,7 +3396,7 @@ function captureHTML(){
        </select></div>
       ${photoOcrFormHTML(false)}
       <p class="photo-draft-notice">Titolo e autore vengono riconosciuti dalla foto quando leggibili. La foto originale resta associata al brano.</p>
-     </form>`:`<p class="photo-capture-hint">Fotografa lo spartito per iniziare.</p>`}
+     </form>`:`<p class="photo-capture-hint">Fotografa lo spartito per iniziare.</p><div class="ai-capture-before-photo">${aiAcquisitionToggleHTML()}${aiAcquisitionPanelHTML()}</div>`}
   </section>`;
 }
 function updateDiagnosticPanel(data){
@@ -4218,6 +4277,7 @@ root.addEventListener('click',e=>{
   const song=currentSong();if(state.modal?.type!=='reparse-photo-confirm'||!song?.photoData)return;
   state.modal=null;state.page=0;recognizePhotoText(true);return;
  }
+ if(action==='toggle-ai-acquisition'){toggleAiAcquisition(el);return;}
  if(action==='recognize-photo'){recognizePhotoText();return;}
  if(action==='save-ocr-text'){const song=currentSong();if(song?.photoData){song.ocrText=state.ocrText.trim().slice(0,20000);persist();notify('Trascrizione salvata.');}return;}
  if(action==='convert-ocr-photo'){
@@ -4454,6 +4514,7 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
 });
 root.addEventListener('keydown',e=>{const card=e.target.closest('.library-song-card[data-action="toggle-library-card"],.mass-record-card[data-action="open-mass"],.mass-song-card[data-action="read-mass-song"]');if(!card||e.target!==card||(e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();if(card.dataset.action==='toggle-library-card'){state.libraryOpenId=state.libraryOpenId===card.dataset.song?null:card.dataset.song;render();}else if(card.dataset.action==='open-mass'){state.massId=card.dataset.mass;state.view='masses';render();}else {const item=currentMass()?.items.find(x=>x.id===card.dataset.item);if(item)openSong(item.songId,item.shift,item.id);}});
 root.addEventListener('input',e=>{
+ if(e.target.id==='aiAcquisitionLevel'){setAiAcquisitionLevel(e.target.value,root);return;}
  if(e.target.id==='songTitleEdit'||e.target.id==='songAuthorEdit'||e.target.id==='songLiturgicalRoleEdit'){
  const song=currentSong();if(!song)return;
  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
