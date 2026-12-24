@@ -71,7 +71,7 @@
     const text=row.text.trim();
     // Stray final pieces, such as "ma «", come from non-lyric marks on
     // photographed score borders and must not create a new sung line.
-    return UI_LABEL.test(text)||/^[a-zà-ÿ]{1,3}\s*[«»]+$/i.test(text);
+    return UI_LABEL.test(text)||/^(?:\d{1,2}:\d{2}|\d+\s+(?:di|of)\s+\d+)$/i.test(text)||/^[a-zà-ÿ]{1,3}\s*[«»]+$/i.test(text);
   }
   function isChordLikeToken(raw,symbol) {
     if(symbol)return true;
@@ -90,7 +90,7 @@
     if(!below||!row.bbox||!below.bbox||below.bbox.y0<=row.bbox.y0)return false;
     const words=below.words.filter(w=>!JUNK_TOKEN.test(w.text));
     const regular=words.filter(w=>!note(w.text)).length;
-    return words.length>=2 && regular>=Math.ceil(words.length*0.6) &&
+    return (words.length>=2 && regular>=Math.ceil(words.length*0.6)) &&
       words.some(w=>/[a-zà-öø-ÿ]{2,}/.test(w.text));
   }
   // Spurious OCR marks are NOT chords, lyrics or useful unknown notes.
@@ -162,7 +162,10 @@
     const contextual=belowIsLyric&&allLookLikeChords&&(
       (valid.length>=1&&(uppercase>=1||hasStrongShape))||
       (valid.length===0&&hasStrongShape&&uppercase>=1));
-    const single=tokens.length===1&&valid.length===1&&uppercase===1;
+    const single=tokens.length===1&&valid.length===1&&(uppercase===1||
+      (belowIsLyric&&capitalized===1&&allLookLikeChords&&
+       row.bbox.x0>=nextRow.bbox.x0-(row.bbox.x1-row.bbox.x0)&&
+       row.bbox.x0<=nextRow.bbox.x1&&nextRow.bbox.y0-row.bbox.y1<=2.5*(row.bbox.y1-row.bbox.y0)));
     if(!(single||obvious||titled||contextual))return null;
     // Once the row has been positively classified as a chord row, every
     // unrecognized short plausible symbol stays in the chord band as '?'.
@@ -282,7 +285,7 @@
       confidence:Number(confidence.toFixed(3)),
       verified:false,unresolved:!!source.unresolved,
       needsReview:!!source.splitFromMerged||!!source.unresolved||wordOnly||gap>0.8||!!ambiguous||
-        confidence<0.88||source.originalSymbol!==source.symbol,
+        confidence<0.88||(root.CantoriaOCR?.chordName(source.originalSymbol)||'')!==source.symbol,
       splitFromMerged:!!source.splitFromMerged,
       originalMergedSymbol:source.originalMergedSymbol||null,
       sourceLineBBox:lyric.bbox,
@@ -290,9 +293,41 @@
     };
   }
   function parseGeometry(data,options={}) {
-    const rows=extractRows(data),sections=[];let current=null,pending=null;
+    let rows=extractRows(data);const sections=[];let current=null,pending=null;
+    let recovered=0;
+    if(Array.isArray(data?.words)&&Array.isArray(data?.supplementalWords)&&data.supplementalWords.length){
+      const primaryRows=rows;
+      const lyricRows=primaryRows.filter((r,i)=>!classifyChordRow(r,primaryRows[i+1])&&r.words.length>=2&&r.words.filter(w=>!note(w.text)).length>=2);
+      const originalWords=primaryRows.flatMap(r=>r.words),additional=[];
+      for(const w of wordsFromLine({words:data.supplementalWords})){
+        if(!note(w.text)||!/^\p{Lu}/u.test(w.text)||w.confidence<55)continue;
+        const cy=(w.bbox.y0+w.bbox.y1)/2,cx=(w.bbox.x0+w.bbox.x1)/2,h=w.bbox.y1-w.bbox.y0;
+        const next=lyricRows.find(r=>r.bbox.y0>=cy&&cx>=r.bbox.x0-h&&cx<=r.bbox.x1+h);
+        if(!next||next.bbox.y0-cy>h*1.65||next.bbox.y0-cy<h*0.25)continue;
+        const previous=lyricRows.filter(r=>r.bbox.y0<next.bbox.y0).at(-1);
+        if(previous&&cy<=previous.bbox.y1)continue;
+        const occupied=[...originalWords,...additional].some(o=>{
+          const ox=(o.bbox.x0+o.bbox.x1)/2,oy=(o.bbox.y0+o.bbox.y1)/2;
+          return Math.abs(oy-cy)<Math.max(h,o.bbox.y1-o.bbox.y0)*0.65&&
+            (cx>=o.bbox.x0&&cx<=o.bbox.x1||ox>=w.bbox.x0&&ox<=w.bbox.x1);
+        });
+        if(!occupied)additional.push({...w,confidence:Math.min(w.confidence,80)});
+      }
+      if(additional.length){
+        // Insert into existing measured bands; otherwise create a new chord row.
+        // Keep the original OCR row IDs stable for metadata exclusions.
+        for(const w of additional){
+          const cy=(w.bbox.y0+w.bbox.y1)/2,h=w.bbox.y1-w.bbox.y0;
+          const row=rows.find((r,i)=>(r.id.startsWith('recovered-row-')||classifyChordRow(r,rows[i+1]))&&Math.abs((r.bbox.y0+r.bbox.y1)/2-cy)<h*.7);
+          if(row){row.words.push(w);row.words.sort((a,b)=>a.bbox.x0-b.bbox.x0);row.bbox=union(row.words.map(x=>x.bbox));row.text=row.words.map(x=>x.text).join(' ');}
+          else rows.push({id:'recovered-row-'+recovered,text:w.text,words:[w],bbox:w.bbox,confidence:w.confidence});
+          recovered++;
+        }
+        rows.sort((a,b)=>a.bbox.y0-b.bbox.y0);
+      }
+    }
     const diagnostics={totalRecognized:0,totalAnchored:0,unresolved:0,estimated:0,
-      needsReview:0,mergedChordsSeparated:0,ignoredArtifacts:0,sourceRows:rows.length,sourceMethod:'tesseract-bbox'};
+      needsReview:0,mergedChordsSeparated:0,ignoredArtifacts:0,recoveredFromSecondPass:recovered,sourceRows:rows.length,sourceMethod:'tesseract-bbox'};
     function ensure(){if(!current){current=section('STROFA',sections.length);sections.push(current);}return current;}
     function leftover() {
       if(!pending)return;
@@ -310,11 +345,21 @@
       diagnostics.unresolved+=pending.unresolved.length;
       pending=null;
     }
+    let screenshotHeader=false;
     const excluded=new Set(Array.isArray(options?.excludedRowIds)?options.excludedRowIds:[]);
     for(let rowIndex=0;rowIndex<rows.length;rowIndex++){
       const row=rows[rowIndex],nextRow=rows[rowIndex+1];
+      if(!current&&!pending&&/^(?:\d{1,2}:\d{2}|\d+\s+(?:di|of)\s+\d+)$/i.test(row.text.trim()))screenshotHeader=true;
       if(excluded.has(row.id)){diagnostics.ignoredArtifacts++;continue;}
-      if(isEditorialRow(row)){diagnostics.ignoredArtifacts++;continue;}
+      if(isEditorialRow(row)){
+        if(!current&&!pending&&/^(?:\d{1,2}:\d{2}|\d+\s+(?:di|of)\s+\d+)$/i.test(row.text.trim()))screenshotHeader=true;
+        diagnostics.ignoredArtifacts++;continue;
+      }
+      if(screenshotHeader&&!current&&!pending&&row.text===row.text.toUpperCase()&&
+        /[A-ZÀ-Ý]{2,}/.test(row.text)&&row.words.some(w=>!note(w.text))&&!HEAD.test(row.text)&&
+        !classifyChordRow(row,nextRow)){
+        diagnostics.titleCandidate=row.text;diagnostics.ignoredArtifacts++;continue;
+      }
       if(rowIndex===0&&isNumberedTitle(row)){
         diagnostics.titleCandidate=row.text.trim();
         diagnostics.ignoredArtifacts++;
@@ -335,7 +380,11 @@
         sections.push(current);continue;
       }
       const chordRow=classifyChordRow(row,nextRow);
-      if(chordRow){leftover();pending=chordRow;diagnostics.totalRecognized+=chordRow.chords.length;
+      if(chordRow){
+        if(pending&&Math.abs(row.bbox.y0-pending.row.bbox.y0)<=Math.max(row.bbox.y1-row.bbox.y0,pending.row.bbox.y1-pending.row.bbox.y0)*0.9){
+          pending.chords.push(...chordRow.chords);pending.unresolved.push(...chordRow.unresolved);
+        }else{leftover();pending=chordRow;}
+        diagnostics.totalRecognized+=chordRow.chords.length;
         diagnostics.mergedChordsSeparated+=chordRow.chords.filter(c=>c.splitFromMerged).length;
         continue;}
       if(!pending&&!current&&rows[0]===row&&row.text.length<90&&rows.length>1){
@@ -398,6 +447,19 @@
           })));
           diagnostics.refrainInferredFromRepeats=true;
           diagnostics.suggestedTitle=all[0].marked;
+        }
+      }
+    }
+    // The printed gap between verse blocks is larger than ordinary lyric spacing.
+    if(sections.length===1&&sections[0].kind==='verse'&&!sections[0].chordsOnly&&!sections[0].chordRows?.length){
+      const all=sections[0].lines;
+      const gaps=all.slice(1).map((l,i)=>l.sourceLineBBox.y0-all[i].sourceLineBBox.y0);
+      const sorted=gaps.filter(g=>g>0).sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length/2)];
+      if(all.length>=6&&median>0){
+        const cuts=[0,...gaps.flatMap((g,i)=>g>=median*1.38&&i+1>=3&&all.length-i-1>=3?[i+1]:[]),all.length];
+        if(cuts.length>2&&cuts.slice(1).every((n,i)=>n-cuts[i]>=3)){
+          sections.splice(0,1,...cuts.slice(1).map((n,i)=>({...section('STROFA '+(i+1),i),lines:all.slice(cuts[i],n)})));
+          diagnostics.versesInferredFromSpacing=true;
         }
       }
     }

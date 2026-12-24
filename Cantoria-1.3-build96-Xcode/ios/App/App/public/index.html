@@ -2764,7 +2764,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:113};
+const releaseInfo={version:'1.3',build:114};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3339,6 +3339,9 @@ function validateManualGeometry(draft){
   if(!['intro','verse','chorus','outro'].includes(sec.kind)||!Array.isArray(sec.lines))throw new Error('Struttura delle sezioni non valida');
   for(const line of sec.lines){
    if(typeof line.marked!=='string'||!Array.isArray(line.anchors))throw new Error('Riga musicale non valida');
+   const lyric=line.marked.replace(/\|/g,'');
+   const starts=new Set(line.anchors.map(a=>a.anchorCharacterIndex).filter(i=>Number.isInteger(i)&&i>0&&i<lyric.length&&/\p{L}/u.test(lyric[i-1])&&/\p{L}/u.test(lyric[i])));
+   if(!line.marked.includes('|'))line.marked=lyric.split('').map((ch,i)=>(starts.has(i)?'|':'')+ch).join('');
    const cells=manualCells(line.marked);
    for(const anchor of line.anchors){
     if(!anchor||typeof anchor.chord!=='string'||!anchor.chord.trim())throw new Error('Accordo non valido');
@@ -3388,7 +3391,7 @@ function captureProgressHTML(){
 function manualScoreReady(){
  const draft=String(state.ocrText||'').trim();
  return !state.ocrBusy&&!captureLoading&&!!draft&&!!state.geometryDraft?.hasGeometry&&
-  !!state.geometryDraft.sections?.some(sec=>sec.lines?.length)&&draft===state.geometryRawText;
+  !!state.geometryDraft.sections?.some(sec=>sec.lines?.length)&&validManualDraft(draft);
 }
 function manualConfirmActionsHTML(busy=false){
  const ready=!busy&&manualScoreReady();
@@ -3507,10 +3510,10 @@ function photoOcrFormHTML(inReader=false) {
    '<p class="photo-ocr-status" id="ocrStatus" aria-live="polite">' +
   escape(state.ocrStatus||'Dopo la lettura, correggi le parole e gli accordi.') + '</p>' +
   '<div class="field"><label for="photoOcrText">Trascrizione da verificare</label>' +
-  '<textarea id="photoOcrText" name="ocrText" rows="10" maxlength="20000" spellcheck="false" placeholder="STROFA&#10;SOL          RE&#10;Be|ne|det|to sei Signore">' +
+  '<textarea id="photoOcrText" name="ocrText" rows="10" maxlength="20000" spellcheck="false" placeholder="# STROFA&#10;Be[SOL]nedetto sei [RE]Signore">' +
   escape(draft) + '</textarea></div>' +
   '<details class="photo-ocr-help"><summary>Come correggere gli accordi</summary>' +
-  '<p>Il riconoscimento automatico usa le coordinate della foto, non gli spazi di questa casella. Se modifichi qui il testo, devi rileggere la foto: altrimenti non possiamo garantire gli ancoraggi. Dopo la conversione tieni premuto su sillabe e accordi per correggerli.</p></details>' +
+  '<p>Gli accordi sono tra parentesi quadre, nel punto in cui iniziano: es. Be[SOL]nedetto. Correggi il testo o sposta, aggiungi ed elimina gli accordi direttamente qui. Le righe non modificate conservano le coordinate OCR; le altre usano le posizioni che indichi. [?] indica un simbolo da verificare. Una riga di soli accordi resta strumentale. Inizia una sezione con # STROFA o # RITORNELLO.</p></details>' +
   (inReader ?
     '<button type="button" class="primary-btn photo-save" data-action="convert-ocr-photo"' + (!ready?' disabled':'') + '>Crea partitura modificabile</button>' +
     '<button type="button" class="outline-btn photo-save" data-action="save-ocr-text">Salva solo trascrizione</button>' :
@@ -3518,14 +3521,82 @@ function photoOcrFormHTML(inReader=false) {
   '<p class="photo-draft-notice">Allineamento geometrico sperimentale: i simboli e le posizioni incerti sono da verificare sulla fotografia. Senza coordinate OCR non viene inventata una collocazione. Non riconosce le note sul pentagramma.</p>' +
   '</section>';
 }
-function photoSectionsFromText(text){
- const unmodified=String(text||'').trim()===state.geometryRawText&&state.geometryRawText;
- if(!unmodified||!state.geometryDraft?.hasGeometry){
-  throw new Error('Le coordinate musicali non sono disponibili o la trascrizione è stata modificata. Ripeti la lettura della foto: non vogliamo inventare gli ancoraggi degli accordi.');
+// Editable transcription: bracketed chord tokens carry an explicit character
+// position. Never infer new anchors from whitespace or from musical patterns.
+function manualPreviewLine(line){
+ const text=String(line.marked||'').replace(/\|/g,''),cells=manualCells(line.marked),at=new Map();
+ for(const a of line.anchors||[]){
+  const pos=Number.isInteger(a.anchorCharacterIndex)?a.anchorCharacterIndex:cells[a.slot]?.start;
+  // Unknown placements remain visible for review, not silently discarded.
+  const i=Number.isInteger(pos)?Math.min(text.length,Math.max(0,pos)):0;
+  at.set(i,(at.get(i)||'')+'['+(a.chord||'?')+']');
  }
- const sections=structuredClone(state.geometryDraft.sections);
- if(!sections.some(s=>s.lines?.length))throw new Error('Nessuna riga di canto riconosciuta con coordinate geometriche. Salva la foto e riprova.');
- return sections;
+ return text.split('').map((c,i)=>(at.get(i)||'')+c).join('')+(at.get(text.length)||'');
+}
+function manualPreview(sections){
+ return (sections||[]).flatMap(sec=>['# '+sec.name,
+  ...(sec.chordsOnly?.length?[sec.chordsOnly.map(c=>'['+c+']').join(' ')]:[]),
+  ...(sec.lines||[]).map(manualPreviewLine),
+  ...(sec.chordRows||[]).map(row=>row.map(c=>'['+c+']').join(' '))]).join('\n');
+}
+function parseEditedManualDraft(text,original){
+ const sections=[];let sec=null,changed=0;
+ const heading=/^#\s*(INTRO(?:DUZIONE)?|STROFA(?:\s+[\dIVX]+)?|RITORNELLO|CORO|REFRAIN|PONTE|BRIDGE|FINALE|OUTRO|CODA)\s*$/i;
+ const originalRows=new Map(),originalBands=new Map();
+ for(const group of original||[]){
+  const remember=(chords,geometry)=>{if(!chords?.length)return;const raw=chords.map(c=>'['+c+']').join(' ');const list=originalBands.get(raw)||[];list.push(geometry);originalBands.set(raw,list);};
+  remember(group.chordsOnly,group.chordsOnlyGeometry);(group.chordRows||[]).forEach((row,i)=>remember(row,group.chordRowsGeometry?.[i]));
+  for(const line of group.lines||[]){
+  const raw=manualPreviewLine(line),list=originalRows.get(raw)||[];list.push(line);originalRows.set(raw,list);
+ }}
+ function addSection(name){const n=name.toUpperCase();sec={id:'photo-section-'+sections.length,name:n,kind:/^INTRO/.test(n)?'intro':/RITORNELLO|CORO|REFRAIN/.test(n)?'chorus':/FINALE|OUTRO|CODA/.test(n)?'outro':'verse',lines:[]};sections.push(sec);}
+ for(const row of String(text||'').split(/\r?\n/)){
+  const raw=row.trim();if(!raw)continue;
+  const h=raw.match(heading);if(h){addSection(h[1]);continue;}
+  if(raw.startsWith('#'))throw new Error('Intestazione non valida. Usa # STROFA o # RITORNELLO.');
+  if(!sec)addSection('STROFA');
+  const exact=originalRows.get(raw)?.shift();
+  if(exact){sec.lines.push(structuredClone(exact));continue;}
+  let lyric='',last=0;const anchors=[];
+  for(const m of raw.matchAll(/\[([^\[\]]+)\]/g)){
+   lyric+=raw.slice(last,m.index);last=m.index+m[0].length;
+   const symbol=m[1].trim();const chord=symbol==='?'?'?':symbol==='7'?'7':window.CantoriaOCR?.chordName(symbol);
+   if(!chord)throw new Error('Accordo non valido tra parentesi: '+symbol);
+   anchors.push({chord,symbol:chord,anchorCharacterIndex:lyric.replace(/\|/g,'').length,verified:false,needsReview:true,unresolved:chord==='?',anchorMethod:'manual-explicit',offsetX:0});
+  }
+  lyric+=raw.slice(last);
+  if(/[\[\]]/.test(lyric))throw new Error('Controlla le parentesi quadre degli accordi.');
+  if(!lyric.trim()){
+    if(anchors.length){const chords=anchors.map(a=>a.chord),geometry=originalBands.get(raw)?.shift();if(!sec.lines.length&&!sec.chordsOnly){sec.chordsOnly=chords;if(geometry)sec.chordsOnlyGeometry=structuredClone(geometry);}else{(sec.chordRows||=[]).push(chords);(sec.chordRowsGeometry||=[]).push(geometry?structuredClone(geometry):[]);}}continue;
+  }
+  const lead=lyric.length-lyric.trimStart().length;lyric=lyric.trim();
+  const plain=lyric.replace(/\|/g,''),breaks=new Set();
+  for(const a of anchors){a.anchorCharacterIndex=Math.min(plain.length-1,Math.max(0,a.anchorCharacterIndex-lead));const i=a.anchorCharacterIndex;if(i>0&&/\p{L}/u.test(plain[i-1])&&/\p{L}/u.test(plain[i]))breaks.add(i);}
+  if(!lyric.includes('|'))lyric=plain.split('').map((c,i)=>(breaks.has(i)?'|':'')+c).join('');
+  const cells=manualCells(lyric);
+  for(const a of anchors){const i=a.anchorCharacterIndex;let slot=cells.findIndex(c=>i>=c.start&&i<c.end);if(slot<0)slot=cells.findIndex(c=>c.start>=i);if(slot<0)slot=cells.length-1;a.slot=slot;a.anchorCharacterIndex=Math.max(cells[slot]?.start||0,Math.min(i,(cells[slot]?.end||1)-1));}
+  sec.lines.push({id:'manual-line-'+sections.length+'-'+sec.lines.length,marked:lyric,anchors});changed++;
+ }
+ const valid=sections.filter(s=>s.lines.length||s.chordsOnly?.length||s.chordRows?.length);
+ if(!valid.some(s=>s.lines.length))throw new Error('Inserisci almeno una riga di testo del brano.');
+ return {sections:valid,changed};
+}
+function validManualDraft(text){try{photoSectionsFromText(text);return true;}catch(_){return false;}}
+function photoSectionsFromText(text){
+ const source=String(text||'').trim();
+ if(!source||!state.geometryDraft?.hasGeometry||!state.geometryDraft.sections?.some(s=>s.lines?.length))throw new Error('Nessuna partitura riconosciuta. Rileggi la foto.');
+ if(source===state.geometryRawText)return structuredClone(state.geometryDraft.sections);
+ return parseEditedManualDraft(source,state.geometryDraft.sections).sections;
+}
+function manualSavedDiagnostics(sections){
+ const d=structuredClone(state.geometryDraft.diagnostics||{});
+ const anchors=sections.flatMap(sec=>(sec.lines||[]).flatMap(l=>l.anchors||[]));
+ const standalone=sections.flatMap(sec=>[...(sec.chordsOnly||[]),...(sec.chordRows||[]).flat()]);
+ d.userEdited=String(state.ocrText||'').trim()!==state.geometryRawText;
+ d.savedChords=anchors.length+standalone.length;
+ d.manuallyPositioned=anchors.filter(a=>a.anchorMethod==='manual-explicit').length;
+ d.savedNeedsReview=anchors.filter(a=>a.needsReview).length+standalone.length;
+ return d;
 }
 async function recognizePhotoText(replaceExisting=false){
  if(state.ocrBusy)return;
@@ -3593,9 +3664,11 @@ async function recognizePhotoText(replaceExisting=false){
    }
   }
   state.ocrText=String(result.data?.text||'').trim().slice(0,20000);
-  state.geometryRawText=state.ocrText;
+  const rawOcr=state.ocrText;
   state.geometryDraft=validateManualGeometry(window.CantoriaGeometry?.parseGeometry(result.data,{excludedRowIds:metadata?.excludedRowIds||[]})||null);
-  if(state.geometryDraft?.diagnostics)state.geometryDraft.diagnostics.sourceMethod=engine;
+  if(state.geometryDraft?.diagnostics){state.geometryDraft.diagnostics.sourceMethod=engine;state.geometryDraft.diagnostics.rawOcrText=rawOcr;}
+  if(state.geometryDraft?.sections?.some(sec=>sec.lines?.length))state.ocrText=manualPreview(state.geometryDraft.sections);
+  state.geometryRawText=state.ocrText.trim();
   const diag=state.geometryDraft?.diagnostics;
   if(!state.geometryDraft?.sections?.some(s=>s.lines?.length)){
    state.ocrStatus='Coordinate insufficienti per associare gli accordi. Salva la foto e riprova.';
@@ -3611,7 +3684,7 @@ async function recognizePhotoText(replaceExisting=false){
      song.ocrText=state.ocrText;
      song.geometryDiagnostics=structuredClone(diag);
      if(diag.refrainInferredFromRepeats&&/^Canto fotografato/i.test(song.title||''))song.title=diag.suggestedTitle;
-     song.photoParserVersion=6;song.acquisitionOrigin='photo';song.verified=false;
+     song.photoParserVersion=7;song.acquisitionOrigin='photo';song.verified=false;
      if(!saveStore(store)){Object.assign(song,old);state.ocrStatus='Memoria insufficiente.';}
      else state.ocrStatus='Partitura ricalcolata. Verifica gli accordi nelle impostazioni.';
     }
@@ -4555,8 +4628,8 @@ root.addEventListener('click',e=>{
   catch(err){notify(err.message);return;}
   const previous={sections:song.sections,ocrText:song.ocrText,subtitle:song.subtitle,verified:song.verified,geometryDiagnostics:song.geometryDiagnostics,key:song.key,photoParserVersion:song.photoParserVersion,acquisitionOrigin:song.acquisitionOrigin};
   song.sections=sections;refreshDetectedKey(song);song.ocrText=state.ocrText.trim().slice(0,20000);
-  song.geometryDiagnostics=structuredClone(state.geometryDraft.diagnostics);
-  song.photoParserVersion=6;
+  song.geometryDiagnostics=manualSavedDiagnostics(sections);
+  song.photoParserVersion=7;
   song.subtitle='Trascrizione fotografica';song.acquisitionOrigin='photo';song.verified=false;
   if(!saveStore(store)){Object.assign(song,previous);notify('Spazio insufficiente per salvare la partitura.');return;}
   state.ocrStatus='';state.page=0;render();notify('Partitura creata. Controlla gli accordi sulle sillabe.');return;
@@ -4763,7 +4836,7 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
   if(!state.photoURL){notify('Prima scegli una fotografia.');return;}
   if(state.ocrBusy||captureLoading)return;
   const mode=e.submitter?.value==='photo'?'photo':'score';
-  if(mode==='score'&&!manualScoreReady()){notify('Conferma disponibile quando testo e coordinate sono pronti. Rileggi lo spartito oppure salva solo la foto.');return;}
+  if(mode==='score'&&!manualScoreReady()){notify('Controlla il testo e gli accordi tra parentesi quadre oppure rileggi lo spartito.');return;}
   const scanned=state.ocrText.trim().slice(0,20000);
   let sections=[];
   if(mode==='score'){try{sections=photoSectionsFromText(scanned);}catch(err){notify(err.message);return;}}
@@ -4773,8 +4846,8 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
   const author=String(f.get('photoSongAuthor')||state.photoAuthor||'').trim().slice(0,160);
   const song={id:makeId(),title,author,subtitle:mode==='score'?'Trascrizione fotografica':'Bozza fotografica',
     key:inferSongKey({sections}),keySource:'auto-harmony',source:'Foto originale',acquisitionOrigin:'photo',photoData:state.photoURL,ocrText:scanned,verified:false,sections,liturgicalRole:String(f.get('photoSongLiturgicalRole')||'').trim().slice(0,90),
-    geometryDiagnostics:mode==='score'?structuredClone(state.geometryDraft.diagnostics):null,
-    photoParserVersion:mode==='score'?6:0};
+    geometryDiagnostics:mode==='score'?manualSavedDiagnostics(sections):null,
+    photoParserVersion:mode==='score'?7:0};
   refreshDetectedKey(song);
   store.songs.unshift(song);
   if(!saveStore(store)){store.songs.shift();notify('Spazio insufficiente per salvare il brano. Fai un backup o libera spazio.');return;}
@@ -4790,7 +4863,7 @@ root.addEventListener('input',e=>{
  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
  draft[e.target.id==='songTitleEdit'?'title':e.target.id==='songAuthorEdit'?'author':'liturgicalRole']=e.target.value;
  state.songMetaDraft=draft;return;
-}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!manualScoreReady();return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
+}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const ready=manualScoreReady();const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!ready;const convert=root.querySelector('[data-action="convert-ocr-photo"]');if(convert)convert.disabled=!ready;const status=document.getElementById('ocrStatus');if(status&&state.geometryDraft?.hasGeometry){try{photoSectionsFromText(state.ocrText);status.textContent=state.ocrText.trim()===state.geometryRawText?state.ocrStatus:'Modifiche pronte da salvare.';}catch(err){status.textContent=err.message;}}return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
 root.addEventListener('cancel',e=>{if(e.target.id==='photoFileInput')capturePendingMode='';},true);
 root.addEventListener('change',async e=>{
  if(e.target.id==='liturgicalRite'){liturgicalRite=e.target.value==='ambrosian'?'ambrosian':'roman';try{localStorage.setItem(LITURGICAL_RITE_KEY,liturgicalRite);}catch(_){}render();return;}

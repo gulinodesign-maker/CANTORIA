@@ -385,48 +385,63 @@ public class CantoriaOCRLocalPlugin: CAPPlugin, CAPBridgedPlugin {
                     return $0.boundingBox.midY > $1.boundingBox.midY
                 }
                 let tokenizer = try NSRegularExpression(pattern: "\\S+")
-                var words: [JSObject] = [], textRows: [String] = []
-                for observation in observations {
-                    guard let candidate = observation.topCandidates(1).first else { continue }
-                    let text = candidate.string
-                    let matches = tokenizer.matches(in: text, range: NSRange(text.startIndex..., in: text))
-                    var rowWords: [String] = []
-                    for match in matches {
-                        guard let range = Range(match.range, in: text) else { continue }
-                        // Never fabricate a word rectangle when Vision could not localize it.
-                        guard let wordBox = try? candidate.boundingBox(for: range) else { continue }
-                        let rect = wordBox.boundingBox
-                        guard rect.width > 0, rect.height > 0 else { continue }
-                        let token = String(text[range])
-                        var symbols: [JSObject] = []
-                        var cursor = range.lowerBound
-                        var previousX: CGFloat = -.greatestFiniteMagnitude
-                        var reliableSymbols = true
-                        while cursor < range.upperBound {
-                            let next = text.index(after: cursor)
-                            guard let symbolBox = try? candidate.boundingBox(for: cursor..<next) else {
-                                reliableSymbols = false; break
+                func collect(_ observations: [VNRecognizedTextObservation]) -> (words: [JSObject], rows: [String]) {
+                    var words: [JSObject] = [], textRows: [String] = []
+                    for observation in observations {
+                        guard let candidate = observation.topCandidates(1).first else { continue }
+                        let text = candidate.string
+                        let matches = tokenizer.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                        var rowWords: [String] = []
+                        for match in matches {
+                            guard let range = Range(match.range, in: text) else { continue }
+                            // Never fabricate a word rectangle when Vision could not localize it.
+                            guard let wordBox = try? candidate.boundingBox(for: range) else { continue }
+                            let rect = wordBox.boundingBox
+                            guard rect.width > 0, rect.height > 0 else { continue }
+                            let token = String(text[range])
+                            var symbols: [JSObject] = []
+                            var cursor = range.lowerBound
+                            var previousX: CGFloat = -.greatestFiniteMagnitude
+                            var reliableSymbols = true
+                            while cursor < range.upperBound {
+                                let next = text.index(after: cursor)
+                                guard let symbolBox = try? candidate.boundingBox(for: cursor..<next) else {
+                                    reliableSymbols = false; break
+                                }
+                                let r = symbolBox.boundingBox
+                                // Vision may return a whole-word rectangle for each grapheme.
+                                // In that case do not represent it as exact character geometry.
+                                if r.width <= 0 || r.height <= 0 || r.midX <= previousX {
+                                    reliableSymbols = false; break
+                                }
+                                previousX = r.midX
+                                symbols.append(["text": String(text[cursor..<next]), "bbox": bbox(r)])
+                                cursor = next
                             }
-                            let r = symbolBox.boundingBox
-                            // Vision may return a whole-word rectangle for each grapheme.
-                            // In that case do not represent it as exact character geometry.
-                            if r.width <= 0 || r.height <= 0 || r.midX <= previousX {
-                                reliableSymbols = false; break
-                            }
-                            previousX = r.midX
-                            symbols.append(["text": String(text[cursor..<next]), "bbox": bbox(r)])
-                            cursor = next
+                            if !reliableSymbols { symbols = [] }
+                            words.append(["text": token, "bbox": bbox(rect),
+                                          "confidence": Double(candidate.confidence) * 100,
+                                          "symbols": symbols])
+                            rowWords.append(token)
                         }
-                        if !reliableSymbols { symbols = [] }
-                        words.append(["text": token, "bbox": bbox(rect),
-                                      "confidence": Double(candidate.confidence) * 100,
-                                      "symbols": symbols])
-                        rowWords.append(token)
+                        if !rowWords.isEmpty { textRows.append(rowWords.joined(separator: " ")) }
                     }
-                    if !rowWords.isEmpty { textRows.append(rowWords.joined(separator: " ")) }
+                    return (words, textRows)
                 }
-                guard !words.isEmpty else { reject("Nessuna parola localizzata nello spartito."); return }
-                let result: JSObject = ["text": textRows.joined(separator: "\n"), "words": words]
+                let primary = collect(observations)
+                guard !primary.words.isEmpty else { reject("Nessuna parola localizzata nello spartito."); return }
+                // Independent local recognition pass. The JS geometry layer accepts only
+                // new measured chord tokens in actual chord bands, never guessed notes.
+                let fast = VNRecognizeTextRequest()
+                fast.recognitionLevel = .fast
+                fast.recognitionLanguages = ["it-IT", "en-US"]
+                fast.usesLanguageCorrection = false
+                var supplemental: [JSObject] = []
+                do {
+                    try VNImageRequestHandler(cgImage: raster, orientation: .up, options: [:]).perform([fast])
+                    supplemental = collect(fast.results ?? []).words
+                } catch { /* primary OCR remains usable */ }
+                let result: JSObject = ["text": primary.rows.joined(separator: "\n"), "words": primary.words, "supplementalWords": supplemental]
                 DispatchQueue.main.async { call.resolve(result) }
             } catch {
                 reject("OCR locale: " + error.localizedDescription)
