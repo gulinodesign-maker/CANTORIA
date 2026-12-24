@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+const base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const pre="\nlet checks=0;const assert=x=>{checks++;if(!x)throw Error('assert '+checks)};\nconst state={view:'capture',photoURL:null,songId:null,ocrBusy:false,ocrText:'',geometryDraft:null};const escapeAttr=s=>s,escape=s=>s,momentOptions=[];\nlet ocrCalls=0,renderCalls=0;\nfunction render(){renderCalls++}\nasync function recognizePhotoText(){ocrCalls++}\nasync function compressScorePhoto(){return 'data:image/jpeg;base64,YQ=='}\nconst document={getElementById(){return null}};\nconst window={Capacitor:{Plugins:{CantoriaPDF:{async renderPage({page}){return page===-1?{pageCount:2}:{image:'data:image/jpeg;base64,YQ=='}}}}}};\nconst FileReader=class{readAsDataURL(){this.result='data:application/pdf;base64,YQ==';this.onload()}};\n";
+const body="\nreturn (async()=>{\n const html=captureHTML(),grid=html.slice(html.indexOf('<div class=\"photo-capture-actions\">'),html.indexOf('</div>'));\n assert((grid.match(/class=\"outline-btn photo-capture-choice\"/g)||[]).length===3);\n assert(grid.includes('Manuale')&&grid.includes('AI')&&grid.includes('Importazione'));\n assert(!html.includes('class=\"capture-source-list\"'));assert(!html.includes('id=\"aiAcquisitionPanel\"'));\n selectCaptureMode('manual');assert(captureHTML().includes('Scatta una foto'));assert(captureHTML().includes('Scegli dal rullino'));assert(captureHTML().includes('Scegli un file'));assert(!captureHTML().includes('id=\"aiAcquisitionPanel\"'));\n await loadCaptureFile({type:'image/jpeg',size:1},false);assert(ocrCalls===1);assert(captureHTML().includes('id=\"photoSongForm\"'));assert(!captureHTML().includes('id=\"aiAcquisitionPanel\"'));assert(!captureSourceOpen);\n selectCaptureMode('ai');assert(!state.photoURL);assert(captureHTML().includes('Scegli un file'));assert(!captureHTML().includes('id=\"aiAcquisitionPanel\"'));\n await loadCaptureFile({type:'image/jpeg',size:1},false);assert(ocrCalls===1);assert(captureHTML().includes('id=\"aiAcquisitionPanel\"'));assert(!captureHTML().includes('id=\"photoSongForm\"'));assert(!captureHTML().includes('id=\"ocrStatus\"'));\n captureSourceOpen=true;await loadCaptureFile({type:'application/pdf',name:'score.pdf',size:1},true);assert(capturePdf.count===2);assert(captureHTML().includes('Pagina 2'));assert(!captureHTML().includes('id=\"aiAcquisitionPanel\"'));assert(ocrCalls===1);\n await selectCapturePdfPage(1);assert(ocrCalls===1&&state.photoURL);assert(captureHTML().includes('id=\"aiAcquisitionPanel\"'));\n selectCaptureMode('manual');await loadCaptureFile({type:'application/pdf',name:'score.pdf',size:1},true);await selectCapturePdfPage(0);assert(ocrCalls===2);\n state.ocrBusy=true;captureOcrProgress=45;captureOcrStage='Lettura';assert(captureHTML().includes('value=\"45\"'));assert(!captureHTML().includes('id=\"photoSongForm\"'));state.ocrBusy=false;\n captureLoading=true;assert(captureHTML().includes('Preparazione del documento'));assert(captureHTML().includes('<progress id=\"captureProgressBar\" max=\"100\">'));captureLoading=false;\n resetCaptureFlow();assert(!captureMode&&!state.photoURL);\n return checks;\n})()";
+for(const rel of ['index.html','ios/App/App/public/index.html']){
+ const html=fs.readFileSync(path.join(base,rel),'utf8');
+ for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=/.test(m[1]))new Function(m[2]);
+ assert.match(html,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)!important;grid-template-rows:1fr/);
+ const a=html.indexOf('// Build 109: generic'),b=html.indexOf('function photoSectionsFromText',a);
+ const c=html.indexOf('function captureHTML()'),d=html.indexOf('function updateDiagnosticPanel',c);
+ assert.ok(a>=0&&b>a&&c>=0&&d>c);
+ const checks=await new Function(pre+html.slice(a,b)+html.slice(c,d)+body)();
+ console.log(rel+': '+checks+' controlli superati');
+}
+for(const rel of ['release.json','ios/App/App/public/release.json'])assert.equal(JSON.parse(fs.readFileSync(path.join(base,rel))).build,110);
+const native=fs.readFileSync(path.join(base,'ios/App/App/AppDelegate.swift'),'utf8');
+assert.match(native,/registerPluginInstance\(CantoriaPDFPlugin\(\)\)/);
+assert.match(native,/import PDFKit/);

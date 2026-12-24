@@ -86,6 +86,7 @@ open class CantoriaBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(CantoriaMIDIPlugin())
+        bridge?.registerPluginInstance(CantoriaPDFPlugin())
     }
 }
 
@@ -209,5 +210,72 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
+    }
+}
+
+
+// CANTORIA_BUILD110_LOCAL_PDF: no network or file upload; rasterize a selected page.
+import PDFKit
+
+@objc(CantoriaPDFPlugin)
+public class CantoriaPDFPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "CantoriaPDFPlugin"
+    public let jsName = "CantoriaPDF"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "renderPage", returnType: CAPPluginReturnPromise)
+    ]
+    private let pdfQueue = DispatchQueue(label: "it.cantoria.pdf.render", qos: .userInitiated)
+
+    @objc public func renderPage(_ call: CAPPluginCall) {
+        guard let encoded = call.getString("base64"), encoded.count <= 16_000_004,
+              let pageIndex = call.getInt("page"), pageIndex >= -1 else {
+            call.reject("Documento non valido o superiore a 12 MB.")
+            return
+        }
+        pdfQueue.async {
+            func reject(_ text: String) {
+                DispatchQueue.main.async { call.reject(text) }
+            }
+            guard let data = Data(base64Encoded: encoded), data.count <= 12_000_000,
+                  let pdf = PDFDocument(data: data), !pdf.isLocked,
+                  pdf.pageCount > 0, pdf.pageCount <= 250 else {
+                reject("PDF non leggibile, protetto o superiore a 250 pagine.")
+                return
+            }
+            let count = pdf.pageCount
+            if pageIndex == -1 {
+                DispatchQueue.main.async { call.resolve(["pageCount": count]) }
+                return
+            }
+            guard pageIndex < count, let page = pdf.page(at: pageIndex) else {
+                reject("Pagina non disponibile.")
+                return
+            }
+            let bounds = page.bounds(for: .cropBox)
+            let longest = max(bounds.width, bounds.height)
+            guard longest.isFinite, longest > 0, bounds.width > 0, bounds.height > 0 else {
+                reject("Dimensioni pagina non valide.")
+                return
+            }
+            let scale = 1450.0 / longest
+            let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+            let thumbnail = page.thumbnail(of: size, for: .cropBox)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let rendered = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                let factor = min(size.width / max(1, thumbnail.size.width), size.height / max(1, thumbnail.size.height))
+                let drawSize = CGSize(width: thumbnail.size.width * factor, height: thumbnail.size.height * factor)
+                thumbnail.draw(in: CGRect(x: (size.width-drawSize.width)/2, y: (size.height-drawSize.height)/2, width: drawSize.width, height: drawSize.height))
+            }
+            guard let jpeg = rendered.jpegData(compressionQuality: 0.73), jpeg.count <= 1_550_000 else {
+                reject("Pagina troppo grande.")
+                return
+            }
+            let image = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            DispatchQueue.main.async { call.resolve(["pageCount": count, "image": image]) }
+        }
     }
 }

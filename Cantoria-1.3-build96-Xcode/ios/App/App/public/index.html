@@ -2570,14 +2570,26 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 #flowReader .flow-reader-footer{display:flex;justify-content:space-between;gap:8px;padding-top:6px}
 #flowReader .flow-reader-footer button{white-space:normal}
 @media(orientation:portrait){.reader-layer:has(.reader-flow-toggle) .reader-title{align-self:flex-end!important;padding:0 12px 8px!important}.reader-layer:has(.reader-flow-toggle) .reader-toolbar-right{gap:4px!important}.reader-layer .reader-flow-toggle{flex-basis:36px!important;min-width:36px!important;width:36px!important}}
-</style><style id="cantoria-build109-capture">
-.capture-photo-card .photo-capture-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:repeat(2,1fr);gap:10px!important;align-items:stretch;width:100%;max-width:680px;margin:0 auto}
+</style><style id="cantoria-build110-capture">
+.capture-photo-card .photo-capture-actions{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:1fr;gap:8px!important;align-items:stretch;width:100%;max-width:680px;margin:0 auto}
 .capture-photo-card .photo-capture-actions>.photo-capture-choice{box-sizing:border-box!important;width:100%!important;height:100%!important;min-height:96px!important;margin:0!important;padding:12px 8px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:8px!important;border:1px solid var(--liturgical-primary,#194638)!important;border-radius:13px!important;color:var(--liturgical-primary,#194638)!important;background:color-mix(in srgb,var(--liturgical-primary,#194638) 15%,transparent)!important;font:700 clamp(13px,3vw,16px)/1.2 -apple-system,BlinkMacSystemFont,Arial,sans-serif!important;box-shadow:none!important;text-align:center;cursor:pointer}
 .capture-photo-card .photo-capture-actions>.photo-capture-choice .flat-ui-icon{width:29px;height:29px;flex:0 0 29px}
 .capture-photo-card .photo-capture-actions>.photo-capture-choice:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.capture-photo-card .photo-capture-actions>.photo-capture-choice[aria-expanded="true"]{outline:2px solid currentColor;outline-offset:1px}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:1px}
 .capture-photo-card>.ai-acquisition-panel{max-width:680px;margin:12px auto;width:100%;box-sizing:border-box}
 .photo-ocr-panel>.photo-ocr-start{width:100%;min-height:44px}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice{font-size:clamp(11px,2.8vw,16px)!important;overflow-wrap:normal!important;padding:10px 3px!important;min-height:94px!important}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice:disabled{opacity:.55}
+.capture-source-list,.capture-pdf-page,.capture-progress{max-width:680px;margin:12px auto;width:100%;display:grid;gap:8px;box-sizing:border-box}
+.capture-source-list>.capture-source{display:flex;align-items:center;gap:12px;min-height:48px;width:100%;text-align:left;padding:10px 14px}
+.capture-source-list>.capture-source span{font-weight:650}
+.capture-pdf-page select{width:100%;min-height:40px}
+.capture-progress progress{width:100%;height:12px;accent-color:var(--liturgical-primary,#194638)}
+.capture-progress #captureProgressPercent{text-align:right;font-size:13px;font-weight:650}
+.capture-progress #captureProgressStage,.capture-message{font-size:14px;line-height:1.4}
+.capture-change-source{display:block;margin:10px auto}
+.capture-photo-card>.photo-draft-preview{display:block;margin:12px auto;max-width:100%;max-height:42vh;object-fit:contain}
+@media(min-width:700px){.capture-source-list{grid-template-columns:repeat(3,minmax(0,1fr))}.capture-source-list>.capture-source{justify-content:center;flex-direction:column;text-align:center;min-height:74px}}
 .ai-acquisition-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
 .ai-acquisition-actions .photo-ocr-start,.ai-acquisition-actions .ai-acquisition-toggle{width:100%;margin:0;min-height:44px;white-space:normal;line-height:1.25;text-align:center;padding:10px 8px}
 .ai-acquisition-panel{margin:12px 0;padding:14px;border:1px solid #d5cfbf;border-radius:12px;background:var(--ivory,#faf7ee);color:var(--forest,#194638);text-align:left}
@@ -2752,7 +2764,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:109};
+const releaseInfo={version:'1.3',build:110};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -2802,7 +2814,7 @@ function saveSongMetadata(song,title,author,liturgicalRole){
  return true;
 }
 
-function go(view){flowReaderId=null;window.CantoriaMIDIFollow?.reset();state.view=view;state.songId=null;state.modal=null;render();}
+function go(view){if(state.view==='capture'&&view!=='capture'&&captureLoading){resetCaptureFlow();}flowReaderId=null;window.CantoriaMIDIFollow?.reset();state.view=view;state.songId=null;state.modal=null;render();}
 function inferSongKey(song){
  return window.CantoriaHarmony?.analyze(song)?.key||'';
 }
@@ -3270,9 +3282,9 @@ function aiLevelSelection(value){
 function aiAcquisitionToggleHTML(){
  return '<button type="button" class="outline-btn ai-acquisition-toggle" data-action="toggle-ai-acquisition" aria-controls="aiAcquisitionPanel" aria-expanded="'+aiAcquisitionOpen+'">✦ Acquisizione AI</button>';
 }
-function aiAcquisitionPanelHTML(){
+function aiAcquisitionPanelHTML(forceOpen=false){
  const level=AI_ACQUISITION_LEVELS[aiAcquisitionLevel];
- return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel" aria-label="Acquisizione AI"'+(aiAcquisitionOpen?'':' hidden')+'>'+
+ return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel" aria-label="Acquisizione AI"'+(forceOpen||aiAcquisitionOpen?'':' hidden')+'>'+
   '<label for="aiAcquisitionLevel">Potenza di calcolo</label>'+
   '<input type="range" id="aiAcquisitionLevel" min="0" max="3" step="1" value="'+aiAcquisitionLevel+'" aria-valuetext="'+level.name+'" />'+
   '<div class="ai-level-ticks" aria-hidden="true">'+AI_ACQUISITION_LEVELS.map((item,i)=>'<span data-ai-level="'+i+'" aria-current="'+(i===aiAcquisitionLevel)+'">'+item.name+'</span>').join('')+'</div>'+
@@ -3295,6 +3307,94 @@ function toggleAiAcquisition(button){
  aiAcquisitionOpen=!aiAcquisitionOpen;
  panel.hidden=!aiAcquisitionOpen;
  button.setAttribute('aria-expanded',String(aiAcquisitionOpen));
+}
+
+// Build 110: source selection is scoped to the chosen acquisition mode.
+let captureMode='',captureLoading=false,captureEpoch=0,capturePdf=null,captureMessage='',captureSourceOpen=true;
+let captureOcrProgress=0,captureOcrStage=''; 
+function clearCaptureDraft(){
+ state.photoURL=null;state.photoTitle='';state.photoAuthor='';state.photoLiturgicalRole='';state.photoMetadata=null;
+ state.ocrText='';state.geometryDraft=null;state.geometryRawText='';state.ocrStatus='';
+ captureOcrProgress=0;captureOcrStage='';
+}
+function resetCaptureFlow(){
+ captureEpoch++;captureLoading=false;capturePdf=null;captureMessage='';captureSourceOpen=true;captureMode='';clearCaptureDraft();
+}
+function selectCaptureMode(mode){
+ if(!['manual','ai'].includes(mode)||state.ocrBusy||captureLoading)return;
+ if(captureMode!==mode){resetCaptureFlow();captureMode=mode;}
+ else if(!state.photoURL&&!capturePdf)captureSourceOpen=true;
+ render();
+}
+function captureIcon(path){return '<svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';}
+function captureSourceHTML(){
+ if(!captureMode||!captureSourceOpen)return '';
+ const busy=captureLoading||state.ocrBusy;
+ const attrs=busy?' disabled':'';
+ return '<div class="capture-source-list" aria-label="Sorgente dello spartito">'+
+  '<button type="button" class="outline-btn capture-source" data-action="capture-source" data-input="photoCameraInput"'+attrs+'>'+captureIcon('<path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/>')+'<span>Scatta una foto</span></button>'+
+  '<button type="button" class="outline-btn capture-source" data-action="capture-source" data-input="photoLibraryInput"'+attrs+'>'+captureIcon('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m4 17 5-5 4 4 3-3 4 4"/>')+'<span>Scegli dal rullino</span></button>'+
+  '<button type="button" class="outline-btn capture-source" data-action="capture-source" data-input="photoFileInput"'+attrs+'>'+captureIcon('<path d="M3 7h7l2 2h9v12H3z"/>')+'<span>Scegli un file</span></button></div>';
+}
+function captureProgressHTML(){
+ if(!captureLoading&&!state.ocrBusy)return '';
+ const stage=captureLoading?'Preparazione del documento…':(captureOcrStage||state.ocrStatus||'Preparazione OCR…');
+ const value=captureLoading?null:captureOcrProgress;
+ return '<div class="capture-progress" role="status"><span id="captureProgressStage">'+escape(stage)+'</span><progress id="captureProgressBar" max="100"'+(value===null?'':' value="'+value+'"')+'></progress><span id="captureProgressPercent">'+(value===null?'':value+'%')+'</span></div>';
+}
+function setCaptureOCRProgress(value,stage){
+ captureOcrProgress=Math.max(captureOcrProgress,Math.min(100,Math.max(0,Math.round(Number(value)||0))));
+ captureOcrStage=stage;
+ const bar=document.getElementById('captureProgressBar'),label=document.getElementById('captureProgressStage'),percent=document.getElementById('captureProgressPercent');
+ if(bar)bar.value=captureOcrProgress;if(label)label.textContent=stage;if(percent)percent.textContent=captureOcrProgress+'%';
+}
+function capturePdfPickerHTML(){
+ if(!capturePdf||state.photoURL)return '';
+ return '<div class="capture-pdf-page"><label for="capturePdfPage">Pagina del PDF ('+capturePdf.count+')</label><select id="capturePdfPage">'+Array.from({length:capturePdf.count},(_,i)=>'<option value="'+i+'">Pagina '+(i+1)+'</option>').join('')+'</select><button type="button" class="primary-btn" data-action="capture-pdf-page"'+(captureLoading?' disabled':'')+'>Acquisisci pagina</button></div>';
+}
+function pdfBridge(){
+ const plugin=window.Capacitor?.Plugins?.CantoriaPDF;
+ if(!plugin?.renderPage)throw new Error('Apertura PDF disponibile nell’app iOS aggiornata.');
+ return plugin;
+}
+function fileBase64(file){
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('File non leggibile'));reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.readAsDataURL(file);});
+}
+function captureStillCurrent(epoch,mode){return captureEpoch===epoch&&captureMode===mode&&state.view==='capture'&&!state.songId;}
+async function finishCaptureImage(image,epoch,mode){
+ if(!captureStillCurrent(epoch,mode))return;
+ if(typeof image!=='string'||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)||image.length>2100000)throw new Error('Immagine non valida o troppo grande.');
+ clearCaptureDraft();state.photoURL=image;capturePdf=null;captureLoading=false;captureSourceOpen=false;captureMessage='';render();
+ if(mode==='manual')await recognizePhotoText();
+}
+async function loadCaptureFile(file,fromFiles){
+ if(!file||!captureMode||captureLoading||state.ocrBusy)return;
+ const epoch=++captureEpoch,mode=captureMode;
+ captureLoading=true;captureMessage='';clearCaptureDraft();capturePdf=null;render();
+ try{
+  if(fromFiles&&(file.type==='application/pdf'||/\.pdf$/i.test(file.name||''))){
+   if(file.size>12000000)throw new Error('PDF superiore a 12 MB.');
+   const base64=await fileBase64(file);
+   if(!captureStillCurrent(epoch,mode))return;
+   const info=await pdfBridge().renderPage({base64,page:-1});
+   if(!captureStillCurrent(epoch,mode))return;
+   const count=Number(info?.pageCount);
+   if(!Number.isInteger(count)||count<1||count>250)throw new Error('PDF non valido o superiore a 250 pagine.');
+   if(count===1){const result=await pdfBridge().renderPage({base64,page:0});await finishCaptureImage(result.image,epoch,mode);}
+   else{capturePdf={base64,count};captureLoading=false;captureSourceOpen=false;render();}
+  }else{
+   const image=await compressScorePhoto(file);await finishCaptureImage(image,epoch,mode);
+  }
+ }catch(err){
+  if(captureStillCurrent(epoch,mode)){captureLoading=false;captureSourceOpen=true;captureMessage=err?.message||'Impossibile aprire il documento.';render();}
+ }
+}
+async function selectCapturePdfPage(page){
+ if(!capturePdf||captureLoading||state.ocrBusy||!Number.isInteger(page)||page<0||page>=capturePdf.count)return;
+ const epoch=++captureEpoch,mode=captureMode,base64=capturePdf.base64;
+ captureLoading=true;captureMessage='';render();
+ try{const result=await pdfBridge().renderPage({base64,page});await finishCaptureImage(result.image,epoch,mode);}
+ catch(err){if(captureStillCurrent(epoch,mode)){captureLoading=false;captureMessage=err?.message||'Impossibile leggere la pagina.';render();}}
 }
 
 function photoOcrFormHTML(inReader=false) {
@@ -3334,7 +3434,7 @@ async function recognizePhotoText(replaceExisting=false){
  if(!state.songId){state.photoTitle=document.getElementById('photoSongTitle')?.value||state.photoTitle||'';state.photoAuthor=document.getElementById('photoSongAuthor')?.value||state.photoAuthor||'';}
  const image=state.songId?currentSong()?.photoData:state.photoURL;
  if(!image){notify('Prima scatta o scegli una foto.');return;}
- state.ocrBusy=true;state.ocrStatus='Caricamento riconoscimento classico…';render();
+ captureOcrProgress=0;captureOcrStage='Preparazione OCR…';state.ocrBusy=true;state.ocrStatus='Caricamento riconoscimento classico…';render();
  let worker;
  try{
   await loadOcrLibrary();
@@ -3345,9 +3445,12 @@ async function recognizePhotoText(replaceExisting=false){
     state.ocrStatus='Preparazione OCR italiano e inglese…';
    const status=document.getElementById('ocrStatus');
    if(status)status.textContent=state.ocrStatus;
+   if(message.status==='recognizing text'&&typeof message.progress==='number')setCaptureOCRProgress(message.progress*100,state.ocrStatus);
+   else if(captureOcrProgress===0)setCaptureOCRProgress(0,state.ocrStatus);
   }});
   await worker.setParameters({preserve_interword_spaces:"1"});
   const result=await worker.recognize(image,{}, {text:true,blocks:true});
+  setCaptureOCRProgress(100,'Lettura completata · verifica degli accordi…');
   // Ignore stale OCR if the user has chosen a different photograph.
   if(image!==(state.songId?currentSong()?.photoData:state.photoURL))return;
   const metadata=window.CantoriaMetadata?.analyze(result.data)||null;
@@ -3400,18 +3503,28 @@ async function recognizePhotoText(replaceExisting=false){
 }
 
 function captureHTML(){
+ const busy=captureLoading||state.ocrBusy;
+ const disabled=busy?' disabled':'';
+ const manualIcon=captureIcon('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>');
+ const aiIcon=captureIcon('<path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2zM19 15v6m-3-3h6"/>');
+ const importIcon=captureIcon('<path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>');
  return `<section class="panel capture-photo-card">
    <div class="photo-capture-actions">
-    <label class="outline-btn photo-capture-choice" for="photoCameraInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg><span>Scatta una foto</span></label>
-    <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="visually-hidden-file" aria-label="Scatta una foto dello spartito">
-    <label class="outline-btn photo-capture-choice" for="photoLibraryInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m4 17 5-5 4 4 3-3 4 4"/></svg><span>Scegli una foto</span></label>
-    <input type="file" id="photoLibraryInput" accept="image/*" class="visually-hidden-file" aria-label="Scegli una fotografia dello spartito">
-    <label class="outline-btn photo-capture-choice" for="songImportCaptureInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></svg><span>Importa brano</span></label>
-    <input type="file" id="songImportCaptureInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa un file brano Cantoria">
-    <button type="button" class="outline-btn photo-capture-choice" data-action="toggle-ai-acquisition" aria-controls="aiAcquisitionPanel" aria-expanded="${aiAcquisitionOpen}"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2zM19 15v6m-3-3h6"/></svg><span>Acquisizione AI</span></button>
+    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="manual" aria-pressed="${captureMode==='manual'}"${disabled}>${manualIcon}<span>Manuale</span></button>
+    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="ai" aria-pressed="${captureMode==='ai'}"${disabled}>${aiIcon}<span>AI</span></button>
+    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-import"${disabled}>${importIcon}<span>Importazione</span></button>
    </div>
-   ${aiAcquisitionPanelHTML()}
-   ${state.photoURL?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
+   <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="visually-hidden-file" aria-label="Scatta una foto dello spartito">
+   <input type="file" id="photoLibraryInput" accept="image/*" class="visually-hidden-file" aria-label="Scegli una foto dal rullino">
+   <input type="file" id="photoFileInput" accept="image/*,.pdf,application/pdf" class="visually-hidden-file" aria-label="Scegli un file immagine o PDF">
+   <input type="file" id="songImportCaptureInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa un file brano Cantoria">
+   ${captureSourceHTML()}
+   ${captureProgressHTML()}
+   ${captureMessage?`<p class="capture-message" role="alert">${escape(captureMessage)}</p>`:''}
+   ${capturePdfPickerHTML()}
+   ${(state.photoURL||capturePdf)&&!busy&&!captureSourceOpen?`<button type="button" class="text-btn capture-change-source" data-action="capture-change-source">Cambia sorgente</button>`:''}
+   ${state.photoURL&&captureMode==='ai'?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima dello spartito">${aiAcquisitionPanelHTML(true)}`:''}
+   ${state.photoURL&&captureMode==='manual'&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
       <div class="field"><input id="photoSongTitle" name="photoSongTitle" aria-label="Titolo del canto" maxlength="160" value="${escapeAttr(state.photoTitle||'')}" placeholder="Titolo del canto" autocomplete="off"><input id="photoSongAuthor" name="photoSongAuthor" aria-label="Autore o compositore" maxlength="160" value="${escapeAttr(state.photoAuthor||'')}" placeholder="Autore / compositore" autocomplete="off" style="margin-top:8px"></div>
       <div class="field capture-liturgical-field"><label for="photoSongLiturgicalRole">Funzione liturgica</label>
        <select id="photoSongLiturgicalRole" name="photoSongLiturgicalRole" aria-label="Funzione liturgica del canto">
@@ -3419,8 +3532,7 @@ function captureHTML(){
         ${momentOptions.map(role=>`<option value="${escapeAttr(role)}" ${state.photoLiturgicalRole===role?'selected':''}>${escape(role)}</option>`).join('')}
        </select></div>
       ${photoOcrFormHTML(false)}
-      <p class="photo-draft-notice">Titolo e autore vengono riconosciuti dalla foto quando leggibili. La foto originale resta associata al brano.</p>
-     </form>`:`<p class="photo-capture-hint">Fotografa lo spartito per iniziare.</p>`}
+     </form>`:''}
   </section>`;
 }
 function updateDiagnosticPanel(data){
@@ -4301,6 +4413,11 @@ root.addEventListener('click',e=>{
   const song=currentSong();if(state.modal?.type!=='reparse-photo-confirm'||!song?.photoData)return;
   state.modal=null;state.page=0;recognizePhotoText(true);return;
  }
+ if(action==='capture-mode'){selectCaptureMode(el.dataset.mode);return;}
+ if(action==='capture-source'){if(!captureLoading&&!state.ocrBusy&&captureMode&&['photoCameraInput','photoLibraryInput','photoFileInput'].includes(el.dataset.input)){const input=document.getElementById(el.dataset.input);if(input){input.value='';input.click();}}return;}
+ if(action==='capture-import'){if(!captureLoading&&!state.ocrBusy){const input=document.getElementById('songImportCaptureInput');if(input){input.value='';input.click();}}return;}
+ if(action==='capture-change-source'){if(!captureLoading&&!state.ocrBusy){captureSourceOpen=true;captureMessage='';render();}return;}
+ if(action==='capture-pdf-page'){selectCapturePdfPage(Number(document.getElementById('capturePdfPage')?.value));return;}
  if(action==='toggle-ai-acquisition'){toggleAiAcquisition(el);return;}
  if(action==='recognize-photo'){recognizePhotoText();return;}
  if(action==='save-ocr-text'){const song=currentSong();if(song?.photoData){song.ocrText=state.ocrText.trim().slice(0,20000);persist();notify('Trascrizione salvata.');}return;}
@@ -4532,7 +4649,7 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
   refreshDetectedKey(song);
   store.songs.unshift(song);
   if(!saveStore(store)){store.songs.shift();notify('Spazio insufficiente per salvare il brano. Fai un backup o libera spazio.');return;}
-  state.photoURL=null;state.photoTitle='';state.photoAuthor='';state.photoLiturgicalRole='';state.photoMetadata=null;state.ocrText='';state.ocrStatus='';state.geometryDraft=null;state.geometryRawText='';state.view='library';openSong(song.id);
+  resetCaptureFlow();state.view='library';openSong(song.id);
   if(mode==='score')notify('Partitura creata: correggi accordi e sillabe.');return;
  }
 });
@@ -4567,15 +4684,12 @@ root.addEventListener('change',async e=>{
  try{
   if(file.size>3000000)throw new Error('File troppo grande');
   const song=importSongFile(await file.text());
-  state.view='library';state.filter='';state.libraryAuthor='';
+  resetCaptureFlow();state.view='library';state.filter='';state.libraryAuthor='';
   notify('Brano importato: '+song.title);
  }catch(err){notify('Importazione non riuscita: '+err.message);}
  return;
-}if(e.target.id==='photoCameraInput'||e.target.id==='photoLibraryInput'){
- const file=e.target.files?.[0];if(!file)return;
- try{state.photoURL=await compressScorePhoto(file);state.photoTitle='';state.photoAuthor='';state.photoLiturgicalRole='';state.photoMetadata=null;state.ocrText='';state.geometryDraft=null;state.geometryRawText='';state.ocrStatus='';render();recognizePhotoText();}
- catch(err){console.error(err);notify('Impossibile aprire la foto. Prova un file JPEG o PNG.');}
- return;
+}if(['photoCameraInput','photoLibraryInput','photoFileInput'].includes(e.target.id)){
+ const file=e.target.files?.[0];if(file)await loadCaptureFile(file,e.target.id==='photoFileInput');return;
 }if(e.target.id==='backupInput'){const file=e.target.files?.[0];if(!file)return;try{const data=importJSON(await file.text());applyBackup(data);persist();state.view='library';notify('Backup ripristinato.');}catch(err){notify('Impossibile leggere il backup.');}}});
 // Press-and-hold drag reorder for the selected, editable Mass only.
 function setupMassSongReorder(){
