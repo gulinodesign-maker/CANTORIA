@@ -19,7 +19,7 @@ for(const rel of ['index.html','ios/App/App/public/index.html']){
  const ocrChecks=await new Function(ocrPre+html.slice(a,c)+ocrBody)();
  console.log(rel+': '+(checks+ocrChecks)+' controlli superati');
 }
-for(const rel of ['release.json','ios/App/App/public/release.json'])assert.equal(JSON.parse(fs.readFileSync(path.join(base,rel))).build,111);
+for(const rel of ['release.json','ios/App/App/public/release.json'])assert.equal(JSON.parse(fs.readFileSync(path.join(base,rel))).build,112);
 const native=fs.readFileSync(path.join(base,'ios/App/App/AppDelegate.swift'),'utf8');
 assert.match(native,/registerPluginInstance\(CantoriaOCRLocalPlugin\(\)\)/);
 assert.match(native,/import Vision/);

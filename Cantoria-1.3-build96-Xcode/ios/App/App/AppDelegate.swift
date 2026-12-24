@@ -284,15 +284,66 @@ public class CantoriaPDFPlugin: CAPPlugin, CAPBridgedPlugin {
 
 // CANTORIA_BUILD111_LOCAL_OCR: Vision reads only the user-selected raster locally.
 import Vision
+import ImageIO
 
 @objc(CantoriaOCRLocalPlugin)
 public class CantoriaOCRLocalPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "CantoriaOCRLocalPlugin"
     public let jsName = "CantoriaOCRLocal"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "recognize", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "recognize", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "prepareImage", returnType: CAPPluginReturnPromise)
     ]
     private let queue = DispatchQueue(label: "it.cantoria.local.ocr", qos: .userInitiated)
+
+    // Decode the original on-device using ImageIO, including HEIC and EXIF orientation.
+    // Avoid WKWebView canvas/object-URL decoding for normal iOS photos.
+    @objc public func prepareImage(_ call: CAPPluginCall) {
+        guard let encoded = call.getString("base64"), encoded.count <= 16_000_004 else {
+            call.reject("Foto non valida o superiore a 12 MB.")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            func reject(_ message: String) {
+                DispatchQueue.main.async { call.reject(message) }
+            }
+            guard let data = Data(base64Encoded: encoded), data.count <= 12_000_000,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                reject("Foto non leggibile.")
+                return
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1800,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            guard let raster = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  raster.width > 0, raster.height > 0 else {
+                reject("Impossibile decodificare la foto.")
+                return
+            }
+            let size = CGSize(width: CGFloat(raster.width), height: CGFloat(raster.height))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let rendered = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIImage(cgImage: raster).draw(in: CGRect(origin: .zero, size: size))
+            }
+            var jpeg = rendered.jpegData(compressionQuality: 0.80)
+            if let data = jpeg, data.count > 1_550_000 {
+                jpeg = rendered.jpegData(compressionQuality: 0.62)
+            }
+            guard let jpeg = jpeg, jpeg.count <= 1_550_000 else {
+                reject("Foto troppo grande dopo la conversione.")
+                return
+            }
+            let image = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            DispatchQueue.main.async { call.resolve(["image": image]) }
+        }
+    }
 
     @objc public func recognize(_ call: CAPPluginCall) {
         let prefix = "data:image/jpeg;base64,"

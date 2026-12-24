@@ -2583,7 +2583,8 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 .capture-pdf-page,.capture-progress{max-width:680px;margin:12px auto;width:100%;display:grid;gap:8px;box-sizing:border-box}
 .capture-pdf-page select{width:100%;min-height:40px}
 .capture-progress progress{width:100%;height:12px;accent-color:var(--liturgical-primary,#194638)}
-.capture-progress #captureProgressPercent{text-align:right;font-size:13px;font-weight:650}
+.capture-cancel{width:100%;min-height:44px;margin-top:8px;box-sizing:border-box}
+ .capture-progress #captureProgressPercent{text-align:right;font-size:13px;font-weight:650}
 .capture-progress #captureProgressStage,.capture-message{font-size:14px;line-height:1.4}
 .capture-photo-card>.photo-draft-preview{display:block;margin:12px auto;max-width:100%;max-height:42vh;object-fit:contain}
 .ai-acquisition-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
@@ -2760,7 +2761,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:111};
+const releaseInfo={version:'1.3',build:112};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -2810,7 +2811,7 @@ function saveSongMetadata(song,title,author,liturgicalRole){
  return true;
 }
 
-function go(view){if(state.view==='capture'&&view!=='capture'){capturePendingMode='';if(captureLoading)resetCaptureFlow();}flowReaderId=null;window.CantoriaMIDIFollow?.reset();state.view=view;state.songId=null;state.modal=null;render();}
+function go(view){if(state.view==='capture'&&view!=='capture'){capturePendingMode='';if(captureLoading||state.ocrBusy)resetCaptureFlow();}flowReaderId=null;window.CantoriaMIDIFollow?.reset();state.view=view;state.songId=null;state.modal=null;render();}
 function inferSongKey(song){
  return window.CantoriaHarmony?.analyze(song)?.key||'';
 }
@@ -3288,7 +3289,7 @@ function aiAcquisitionPanelHTML(forceOpen=false){
   '<div class="ai-level-ticks" aria-hidden="true">'+AI_ACQUISITION_LEVELS.map((item,i)=>'<span data-ai-level="'+i+'" aria-current="'+(i===aiAcquisitionLevel)+'">'+item.name+'</span>').join('')+'</div>'+
   '<div class="ai-acquisition-metrics" aria-live="polite"><div><span>Potenza selezionata</span><strong id="aiAcquisitionSelection">'+level.name+'</strong></div><div><span>Costo stimato</span><strong id="aiAcquisitionCost">Non disponibile</strong></div></div>'+
   '<p class="ai-activation-note" role="status">In attesa dell’autorizzazione OpenAI. Il costo sarà mostrato prima dell’invio; nessuna foto viene trasmessa e nessun costo viene addebitato in questa versione.</p>'+
-  '<button type="button" class="primary-btn ai-start" disabled>Avvia analisi AI</button></section>';
+  '<button type="button" class="primary-btn ai-start" disabled>Avvia analisi AI</button><button type="button" class="outline-btn capture-cancel" data-action="cancel-ai-acquisition">Annulla</button></section>';
 }
 function setAiAcquisitionLevel(value,rootNode){
  aiAcquisitionLevel=aiLevelSelection(value);
@@ -3309,7 +3310,10 @@ function toggleAiAcquisition(button){
 
 // Build 111: native source picker opens directly from each acquisition mode.
 let captureMode='',capturePendingMode='',captureLoading=false,captureEpoch=0,capturePdf=null,captureMessage='';
-let captureOcrProgress=0,captureOcrStage='';
+let captureOcrProgress=0,captureOcrStage='',captureLoadingStage='',ocrRunId=0,activeOcrWorker=null;
+const CAPTURE_READ_TIMEOUT=15000,CAPTURE_RENDER_TIMEOUT=20000;
+const releasedOcrWorkers=new WeakSet();
+function releaseOcrWorker(worker){if(!worker||releasedOcrWorkers.has(worker))return;releasedOcrWorkers.add(worker);try{void boundedOCR(worker.terminate(),3000,'Arresto OCR scaduto').catch(()=>{});}catch(_){} }
 // Manual OCR mirrors CANTORIA's source-only prompt: geometric anchors, visible metadata and unverified output.
 let captureOcrIndeterminate=false;
 function boundedOCR(promise,ms,message,onLate){
@@ -3358,7 +3362,7 @@ function clearCaptureDraft(){
  captureOcrProgress=0;captureOcrStage='';
 }
 function resetCaptureFlow(){
- captureEpoch++;captureLoading=false;capturePdf=null;captureMessage='';captureMode='';capturePendingMode='';clearCaptureDraft();
+ captureEpoch++;ocrRunId++;captureLoading=false;captureLoadingStage='';capturePdf=null;captureMessage='';captureMode='';capturePendingMode='';captureOcrIndeterminate=false;state.ocrBusy=false;releaseOcrWorker(activeOcrWorker);activeOcrWorker=null;clearCaptureDraft();
 }
 function selectCaptureMode(mode){
  if(!['manual','ai'].includes(mode)||state.ocrBusy||captureLoading||state.view!=='capture')return;
@@ -3373,9 +3377,9 @@ function selectCaptureMode(mode){
 function captureIcon(path){return '<svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';}
 function captureProgressHTML(){
  if(!captureLoading&&!state.ocrBusy)return '';
- const stage=captureLoading?'Preparazione del documento…':(captureOcrStage||state.ocrStatus||'Preparazione OCR…');
+ const stage=captureLoading?(captureLoadingStage||'Preparazione del documento…'):(captureOcrStage||state.ocrStatus||'Preparazione OCR…');
  const value=captureLoading||captureOcrIndeterminate?null:captureOcrProgress;
- return '<div class="capture-progress" role="status"><span id="captureProgressStage">'+escape(stage)+'</span><progress id="captureProgressBar" max="100"'+(value===null?'':' value="'+value+'"')+'></progress><span id="captureProgressPercent">'+(value===null?'':value+'%')+'</span></div>';
+ return '<div class="capture-progress" role="status"><span id="captureProgressStage">'+escape(stage)+'</span><progress id="captureProgressBar" max="100"'+(value===null?'':' value="'+value+'"')+'></progress><span id="captureProgressPercent">'+(value===null?'':value+'%')+'</span><button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function setCaptureOCRProgress(value,stage){
  captureOcrProgress=Math.max(captureOcrProgress,Math.min(100,Math.max(0,Math.round(Number(value)||0))));
@@ -3385,52 +3389,92 @@ function setCaptureOCRProgress(value,stage){
 }
 function capturePdfPickerHTML(){
  if(!capturePdf||state.photoURL)return '';
- return '<div class="capture-pdf-page"><label for="capturePdfPage">Pagina del PDF ('+capturePdf.count+')</label><select id="capturePdfPage">'+Array.from({length:capturePdf.count},(_,i)=>'<option value="'+i+'">Pagina '+(i+1)+'</option>').join('')+'</select><button type="button" class="primary-btn" data-action="capture-pdf-page"'+(captureLoading?' disabled':'')+'>Acquisisci pagina</button></div>';
+ return '<div class="capture-pdf-page"><label for="capturePdfPage">Pagina del PDF ('+capturePdf.count+')</label><select id="capturePdfPage">'+Array.from({length:capturePdf.count},(_,i)=>'<option value="'+i+'">Pagina '+(i+1)+'</option>').join('')+'</select><button type="button" class="primary-btn" data-action="capture-pdf-page"'+(captureLoading?' disabled':'')+'>Acquisisci pagina</button><button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function pdfBridge(){
  const plugin=window.Capacitor?.Plugins?.CantoriaPDF;
  if(!plugin?.renderPage)throw new Error('Apertura PDF disponibile nell’app iOS aggiornata.');
  return plugin;
 }
-function fileBase64(file){
- return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('File non leggibile'));reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.readAsDataURL(file);});
+// Copy the native picker file before replacing its DOM node. Bound all I/O.
+function readCaptureData(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();let settled=false;
+  const finish=(err,value)=>{if(settled)return;settled=true;clearTimeout(timer);reader.onload=reader.onerror=reader.onabort=null;err?reject(err):resolve(value);};
+  const timer=setTimeout(()=>{finish(new Error('Lettura del file scaduta. Seleziona nuovamente il documento.'));try{reader.abort();}catch(_){}},CAPTURE_READ_TIMEOUT);
+  reader.onerror=()=>finish(new Error('File non leggibile.'));
+  reader.onabort=()=>finish(new Error('Lettura del file interrotta.'));
+  reader.onload=()=>{const value=String(reader.result||'');if(!/^data:[^,]*;base64,[A-Za-z0-9+/=]+$/.test(value))finish(new Error('File vuoto o non leggibile.'));else finish(null,value);};
+  try{reader.readAsDataURL(file);}catch(err){finish(err);}
+ });
+}
+function captureSetLoadingStage(stage){captureLoadingStage=stage;const label=document.getElementById('captureProgressStage');if(label)label.textContent=stage;}
+function showCaptureReading(){
+ const card=document.querySelector?.('.capture-photo-card');
+ if(!card){render();return;}
+ card.querySelectorAll('.photo-capture-choice').forEach(button=>button.disabled=true);
+ card.querySelectorAll('.capture-progress,.capture-message,.capture-pdf-page,.photo-draft-form,.photo-draft-preview,.ai-acquisition-panel').forEach(node=>node.remove());
+ card.querySelector('.photo-capture-actions')?.insertAdjacentHTML('afterend',captureProgressHTML());
 }
 function captureStillCurrent(epoch,mode){return captureEpoch===epoch&&captureMode===mode&&state.view==='capture'&&!state.songId;}
+function validCaptureImage(image){return typeof image==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)&&image.length<=2100000;}
+async function prepareCaptureImage(file,dataURL,epoch,mode){
+ const native=window.Capacitor?.Plugins?.CantoriaOCRLocal;
+ if(window.Capacitor?.isNativePlatform?.()&&native?.prepareImage&&file.size<=12000000){
+  try{
+   captureSetLoadingStage('Preparazione locale della fotografia…');
+   const result=await boundedOCR(native.prepareImage({base64:dataURL.split(',')[1]}),CAPTURE_RENDER_TIMEOUT,'Preparazione nativa della foto scaduta.');
+   if(!captureStillCurrent(epoch,mode))return null;
+   if(validCaptureImage(result?.image))return result.image;
+   throw new Error('Immagine nativa non valida.');
+  }catch(err){if(!captureStillCurrent(epoch,mode))return null;console.warn('Preparazione foto nativa:',err);}
+ }
+ if(!captureStillCurrent(epoch,mode))return null;
+ captureSetLoadingStage('Conversione della fotografia…');
+ return await boundedOCR(compressScorePhoto(file,dataURL),CAPTURE_RENDER_TIMEOUT,'Conversione della foto scaduta. Prova con un JPG o PNG.');
+}
 async function finishCaptureImage(image,epoch,mode){
  if(!captureStillCurrent(epoch,mode))return;
- if(typeof image!=='string'||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)||image.length>2100000)throw new Error('Immagine non valida o troppo grande.');
- clearCaptureDraft();state.photoURL=image;capturePdf=null;captureLoading=false;captureMessage='';render();
- if(mode==='manual')await recognizePhotoText();
+ if(!validCaptureImage(image))throw new Error('Immagine non valida o troppo grande.');
+ clearCaptureDraft();state.photoURL=image;capturePdf=null;captureLoading=false;captureLoadingStage='';captureMessage='';
+ if(mode==='manual')await recognizePhotoText();else render();
 }
 async function loadCaptureFile(file){
  if(!file||!['manual','ai'].includes(capturePendingMode)||captureLoading||state.ocrBusy||state.view!=='capture')return;
  const mode=capturePendingMode;capturePendingMode='';captureMode=mode;
  const epoch=++captureEpoch;
- captureLoading=true;captureMessage='';clearCaptureDraft();capturePdf=null;render();
+ captureLoading=true;captureMessage='';clearCaptureDraft();capturePdf=null;captureLoadingStage='Lettura del file selezionato…';
  try{
-  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name||'')){
-   if(file.size>12000000)throw new Error('PDF superiore a 12 MB.');
-   const base64=await fileBase64(file);
-   if(!captureStillCurrent(epoch,mode))return;
-   const info=await pdfBridge().renderPage({base64,page:-1});
+  const isPdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name||'');
+  if(file.size>(isPdf?12000000:25000000))throw new Error(isPdf?'PDF superiore a 12 MB.':'Foto superiore a 25 MB.');
+  if(!isPdf&&!String(file.type||'').startsWith('image/')&&!/\.(?:jpe?g|png|heic|heif|webp|tiff?|bmp)$/i.test(file.name||''))throw new Error('Formato immagine non supportato.');
+  const reading=readCaptureData(file);
+  showCaptureReading();
+  const dataURL=await reading;
+  if(!captureStillCurrent(epoch,mode))return;
+  render();
+  if(isPdf){
+   const base64=dataURL.split(',')[1];
+   captureSetLoadingStage('Apertura del PDF…');
+   const info=await boundedOCR(pdfBridge().renderPage({base64,page:-1}),CAPTURE_RENDER_TIMEOUT,'Apertura del PDF scaduta.');
    if(!captureStillCurrent(epoch,mode))return;
    const count=Number(info?.pageCount);
    if(!Number.isInteger(count)||count<1||count>250)throw new Error('PDF non valido o superiore a 250 pagine.');
-   if(count===1){const result=await pdfBridge().renderPage({base64,page:0});await finishCaptureImage(result.image,epoch,mode);}
-   else{capturePdf={base64,count};captureLoading=false;render();}
+   if(count===1){captureSetLoadingStage('Conversione della pagina PDF…');const result=await boundedOCR(pdfBridge().renderPage({base64,page:0}),CAPTURE_RENDER_TIMEOUT,'Conversione della pagina PDF scaduta.');await finishCaptureImage(result?.image,epoch,mode);}
+   else{capturePdf={base64,count};captureLoading=false;captureLoadingStage='';render();}
   }else{
-   const image=await compressScorePhoto(file);await finishCaptureImage(image,epoch,mode);
+   const image=await prepareCaptureImage(file,dataURL,epoch,mode);await finishCaptureImage(image,epoch,mode);
   }
  }catch(err){
-  if(captureStillCurrent(epoch,mode)){captureLoading=false;captureMessage=err?.message||'Impossibile aprire il documento.';render();}
+  if(captureStillCurrent(epoch,mode)){captureLoading=false;captureLoadingStage='';captureMessage=err?.message||'Impossibile aprire il documento.';render();}
  }
 }
 async function selectCapturePdfPage(page){
  if(!capturePdf||captureLoading||state.ocrBusy||!Number.isInteger(page)||page<0||page>=capturePdf.count)return;
  const epoch=++captureEpoch,mode=captureMode,base64=capturePdf.base64;
- captureLoading=true;captureMessage='';render();
- try{const result=await pdfBridge().renderPage({base64,page});await finishCaptureImage(result.image,epoch,mode);}
- catch(err){if(captureStillCurrent(epoch,mode)){captureLoading=false;captureMessage=err?.message||'Impossibile leggere la pagina.';render();}}
+ captureLoading=true;captureLoadingStage='Conversione della pagina PDF…';captureMessage='';render();
+ try{const result=await boundedOCR(pdfBridge().renderPage({base64,page}),CAPTURE_RENDER_TIMEOUT,'Conversione della pagina PDF scaduta.');await finishCaptureImage(result?.image,epoch,mode);}
+ catch(err){if(captureStillCurrent(epoch,mode)){captureLoading=false;captureLoadingStage='';captureMessage=err?.message||'Impossibile leggere la pagina.';render();}}
 }
 
 function photoOcrFormHTML(inReader=false) {
@@ -3472,8 +3516,9 @@ async function recognizePhotoText(replaceExisting=false){
  if(!image){notify('Prima scatta o scegli una foto.');return;}
  captureOcrProgress=0;captureOcrIndeterminate=true;captureOcrStage='Preparazione OCR…';state.ocrBusy=true;state.ocrStatus='Preparazione OCR…';
  let worker,result,engine='tesseract-bbox',jobActive=true;
+ const job=++ocrRunId;
  const sourceSongId=state.songId;
- const stillCurrent=()=>sourceSongId===state.songId&&image===(state.songId?currentSong()?.photoData:state.photoURL);
+ const stillCurrent=()=>job===ocrRunId&&sourceSongId===state.songId&&(sourceSongId||state.view==='capture')&&image===(state.songId?currentSong()?.photoData:state.photoURL);
  try{
   render();
   const native=window.Capacitor?.Plugins?.CantoriaOCRLocal;
@@ -3481,12 +3526,14 @@ async function recognizePhotoText(replaceExisting=false){
    try{
     setCaptureOCRProgress(0,'Analisi locale dello spartito…');
     const local=await boundedOCR(native.recognize({image}),45000,'Tempo massimo OCR locale superato');
+    if(!stillCurrent())return;
     if(!Array.isArray(local?.words)||!local.words.length)throw new Error('Nessuna parola con coordinate');
     result={data:local};engine='apple-vision-bbox';
    }catch(err){console.warn('OCR locale:',err);if(!stillCurrent())return;setCaptureOCRProgress(0,'OCR locale non riuscito · avvio riconoscimento classico…');}
   }
   if(!result){
-   await loadOcrLibrary();
+   await boundedOCR(loadOcrLibrary(),32000,'Caricamento del motore OCR scaduto');
+   if(!stillCurrent())return;
    worker=await boundedOCR(window.Tesseract.createWorker('ita+eng',1,{logger:message=>{
    if(!jobActive||!stillCurrent())return;
    if(message.status==='recognizing text'&&typeof message.progress==='number'){
@@ -3498,9 +3545,13 @@ async function recognizePhotoText(replaceExisting=false){
    if(message.status==='recognizing text'&&typeof message.progress==='number')setCaptureOCRProgress(message.progress*100,state.ocrStatus);
    else if(captureOcrProgress===0)setCaptureOCRProgress(0,state.ocrStatus);
    }}),60000,'Preparazione del motore OCR scaduta',late=>{try{Promise.resolve(late?.terminate()).catch(()=>{});}catch(_){}});
+   if(!stillCurrent())return;
+   activeOcrWorker=worker;
    await boundedOCR(worker.setParameters({preserve_interword_spaces:"1"}),10000,'Configurazione OCR scaduta');
+   if(!stillCurrent())return;
    result=await boundedOCR(worker.recognize(image,{}, {text:true,blocks:true}),90000,'Lettura dello spartito scaduta');
   }
+  if(!stillCurrent())return;
   captureOcrIndeterminate=false;
   setCaptureOCRProgress(100,'Lettura completata · verifica degli accordi…');
   // Ignore stale OCR if the user has chosen a different photograph.
@@ -3552,8 +3603,8 @@ async function recognizePhotoText(replaceExisting=false){
   if(stillCurrent())state.ocrStatus='Riconoscimento non riuscito: '+String(err?.message||err||'errore OCR').slice(0,160)+'. Riprova: la foto è conservata.';
  }finally{
   jobActive=false;
-  if(worker){try{await boundedOCR(worker.terminate(),3000,'Arresto OCR scaduto');}catch(_){ }}
-  captureOcrIndeterminate=false;state.ocrBusy=false;render();
+  if(worker){if(activeOcrWorker===worker)activeOcrWorker=null;releaseOcrWorker(worker);}
+  if(job===ocrRunId){captureOcrIndeterminate=false;state.ocrBusy=false;render();}
  }
 }
 
@@ -4118,33 +4169,36 @@ function render(){
   window.CantoriaMIDIFollow?.refresh();
  });
 }
-function compressScorePhoto(file){
+function compressScorePhoto(file,dataURL){
  if((!String(file.type||'').startsWith('image/')&&!/\.(?:jpe?g|png|heic|heif|webp|tiff?|bmp)$/i.test(file.name||''))||file.size>25000000)return Promise.reject(new Error('Formato o dimensione non supportati'));
  return new Promise((resolve,reject)=>{
-  const url=URL.createObjectURL(file),img=new Image();
+  const img=new Image();let settled=false;
+  const finish=(err,value)=>{if(settled)return;settled=true;clearTimeout(timer);img.onload=img.onerror=null;img.src='';err?reject(err):resolve(value);};
+  const timer=setTimeout(()=>finish(new Error('Decodifica foto scaduta. Prova con un JPG o PNG.')),CAPTURE_RENDER_TIMEOUT-1000);
   img.onload=()=>{
-   URL.revokeObjectURL(url);
    try{
-    const maxSide=1450,scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+    if(!img.naturalWidth||!img.naturalHeight)throw new Error('Dimensioni foto non valide.');
+    const maxSide=1800,scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
     const canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
     canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Canvas non disponibile');
     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.drawImage(img,0,0,canvas.width,canvas.height);
-    let data=canvas.toDataURL('image/jpeg',0.73);
+    let data=canvas.toDataURL('image/jpeg',0.80);
     if(data.length>1800000){
       const shrink=Math.sqrt(1800000/data.length)*0.87;
       const c=document.createElement('canvas');c.width=Math.max(1,Math.round(canvas.width*shrink));c.height=Math.max(1,Math.round(canvas.height*shrink));
-      c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
-      data=c.toDataURL('image/jpeg',0.62);
+      const smallCtx=c.getContext('2d');if(!smallCtx)throw new Error('Canvas non disponibile');
+      smallCtx.drawImage(canvas,0,0,c.width,c.height);data=c.toDataURL('image/jpeg',0.68);
     }
-    if(data.length>2100000)throw new Error('Foto troppo grande');
-    resolve(data);
-   }catch(err){reject(err);}
+    if(!validCaptureImage(data))throw new Error('Foto troppo grande o conversione non riuscita.');
+    finish(null,data);
+   }catch(err){finish(err);}
   };
-  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Impossibile leggere la fotografia'));};
-  img.src=url;
+  img.onerror=()=>finish(new Error('Impossibile leggere la fotografia.'));
+  // A copied Data URL avoids reliance on an iOS temporary object URL.
+  img.src=dataURL;
  });
 }
 // Keep the original song/item objects intact; only the order of this Mass changes.
@@ -4466,6 +4520,8 @@ root.addEventListener('click',e=>{
   state.modal=null;state.page=0;recognizePhotoText(true);return;
  }
  if(action==='capture-mode'){selectCaptureMode(el.dataset.mode);return;}
+ if(action==='cancel-capture'){resetCaptureFlow();render();return;}
+ if(action==='cancel-ai-acquisition'){if(state.view==='capture'&&!state.songId){resetCaptureFlow();}else{aiAcquisitionOpen=false;}render();return;}
  if(action==='capture-import'){if(!captureLoading&&!state.ocrBusy){const input=document.getElementById('songImportCaptureInput');if(input){input.value='';input.click();}}return;}
  if(action==='capture-pdf-page'){selectCapturePdfPage(Number(document.getElementById('capturePdfPage')?.value));return;}
  if(action==='toggle-ai-acquisition'){toggleAiAcquisition(el);return;}
