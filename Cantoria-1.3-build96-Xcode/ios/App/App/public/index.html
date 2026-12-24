@@ -2570,7 +2570,14 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 #flowReader .flow-reader-footer{display:flex;justify-content:space-between;gap:8px;padding-top:6px}
 #flowReader .flow-reader-footer button{white-space:normal}
 @media(orientation:portrait){.reader-layer:has(.reader-flow-toggle) .reader-title{align-self:flex-end!important;padding:0 12px 8px!important}.reader-layer:has(.reader-flow-toggle) .reader-toolbar-right{gap:4px!important}.reader-layer .reader-flow-toggle{flex-basis:36px!important;min-width:36px!important;width:36px!important}}
-</style><style id="cantoria-build108-ai">
+</style><style id="cantoria-build109-capture">
+.capture-photo-card .photo-capture-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:repeat(2,1fr);gap:10px!important;align-items:stretch;width:100%;max-width:680px;margin:0 auto}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice{box-sizing:border-box!important;width:100%!important;height:100%!important;min-height:96px!important;margin:0!important;padding:12px 8px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:8px!important;border:1px solid var(--liturgical-primary,#194638)!important;border-radius:13px!important;color:var(--liturgical-primary,#194638)!important;background:color-mix(in srgb,var(--liturgical-primary,#194638) 15%,transparent)!important;font:700 clamp(13px,3vw,16px)/1.2 -apple-system,BlinkMacSystemFont,Arial,sans-serif!important;box-shadow:none!important;text-align:center;cursor:pointer}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice .flat-ui-icon{width:29px;height:29px;flex:0 0 29px}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice[aria-expanded="true"]{outline:2px solid currentColor;outline-offset:1px}
+.capture-photo-card>.ai-acquisition-panel{max-width:680px;margin:12px auto;width:100%;box-sizing:border-box}
+.photo-ocr-panel>.photo-ocr-start{width:100%;min-height:44px}
 .ai-acquisition-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
 .ai-acquisition-actions .photo-ocr-start,.ai-acquisition-actions .ai-acquisition-toggle{width:100%;margin:0;min-height:44px;white-space:normal;line-height:1.25;text-align:center;padding:10px 8px}
 .ai-acquisition-panel{margin:12px 0;padding:14px;border:1px solid #d5cfbf;border-radius:12px;background:var(--ivory,#faf7ee);color:var(--forest,#194638);text-align:left}
@@ -2585,7 +2592,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 .ai-acquisition-metrics span{display:block;font-size:12px}.ai-acquisition-metrics strong{display:block;font-size:16px;margin-top:3px;overflow-wrap:anywhere}
 .ai-acquisition-panel .ai-activation-note{font-size:13px;line-height:1.4;margin:8px 0 12px}
 .ai-acquisition-panel .ai-start{width:100%;min-height:44px;opacity:.65}
-.ai-capture-before-photo{max-width:680px;margin:12px auto;width:100%}.ai-capture-before-photo>.ai-acquisition-toggle{width:100%;min-height:44px}
+
 </style></head>
 <body>
   <div id="app"></div>
@@ -2745,7 +2752,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:108};
+const releaseInfo={version:'1.3',build:109};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3248,12 +3255,12 @@ function loadOcrLibrary(){
  }).catch(err=>{ocrScriptPromise=null;throw err;});
  return ocrScriptPromise;
 }
-// Build 108: selectable AI acquisition UI; no inference until official account authorization.
+// Build 109: generic compute preferences; models resolved only after account authorization.
 const AI_ACQUISITION_LEVELS=Object.freeze([
- Object.freeze({name:'Luna',compute:'Essenziale'}),
- Object.freeze({name:'Terra',compute:'Intermedia'}),
- Object.freeze({name:'Sol',compute:'Alta'}),
- Object.freeze({name:'Astra',compute:'Massima'})
+ Object.freeze({name:'Bassa'}),
+ Object.freeze({name:'Media'}),
+ Object.freeze({name:'Alta'}),
+ Object.freeze({name:'Massima'})
 ]);
 let aiAcquisitionLevel=2,aiAcquisitionOpen=false;
 function aiLevelSelection(value){
@@ -3266,20 +3273,20 @@ function aiAcquisitionToggleHTML(){
 function aiAcquisitionPanelHTML(){
  const level=AI_ACQUISITION_LEVELS[aiAcquisitionLevel];
  return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel" aria-label="Acquisizione AI"'+(aiAcquisitionOpen?'':' hidden')+'>'+
-  '<h3>Motore AI</h3><label for="aiAcquisitionLevel">Potenza di calcolo richiesta</label>'+
-  '<input type="range" id="aiAcquisitionLevel" min="0" max="3" step="1" value="'+aiAcquisitionLevel+'" aria-valuetext="'+level.name+' — '+level.compute+'" />'+
+  '<label for="aiAcquisitionLevel">Potenza di calcolo</label>'+
+  '<input type="range" id="aiAcquisitionLevel" min="0" max="3" step="1" value="'+aiAcquisitionLevel+'" aria-valuetext="'+level.name+'" />'+
   '<div class="ai-level-ticks" aria-hidden="true">'+AI_ACQUISITION_LEVELS.map((item,i)=>'<span data-ai-level="'+i+'" aria-current="'+(i===aiAcquisitionLevel)+'">'+item.name+'</span>').join('')+'</div>'+
-  '<div class="ai-acquisition-metrics" aria-live="polite"><div><span>Livello selezionato</span><strong id="aiAcquisitionSelection">'+level.name+' · '+level.compute+'</strong></div><div><span>Costo stimato</span><strong id="aiAcquisitionCost">Non disponibile</strong></div></div>'+
-  '<p class="ai-activation-note" role="status">In attesa dell’autorizzazione OpenAI. Il livello è una preferenza: la disponibilità dei modelli e il costo saranno verificati sul tuo account prima di inviare la foto. Nessun addebito e nessun invio in questa versione.</p>'+
+  '<div class="ai-acquisition-metrics" aria-live="polite"><div><span>Potenza selezionata</span><strong id="aiAcquisitionSelection">'+level.name+'</strong></div><div><span>Costo stimato</span><strong id="aiAcquisitionCost">Non disponibile</strong></div></div>'+
+  '<p class="ai-activation-note" role="status">In attesa dell’autorizzazione OpenAI. Il costo sarà mostrato prima dell’invio; nessuna foto viene trasmessa e nessun costo viene addebitato in questa versione.</p>'+
   '<button type="button" class="primary-btn ai-start" disabled>Avvia analisi AI</button></section>';
 }
 function setAiAcquisitionLevel(value,rootNode){
  aiAcquisitionLevel=aiLevelSelection(value);
  const level=AI_ACQUISITION_LEVELS[aiAcquisitionLevel];
  const slider=rootNode.querySelector('#aiAcquisitionLevel');
- if(slider){slider.value=String(aiAcquisitionLevel);slider.setAttribute('aria-valuetext',level.name+' — '+level.compute);}
+ if(slider){slider.value=String(aiAcquisitionLevel);slider.setAttribute('aria-valuetext',level.name);}
  const selection=rootNode.querySelector('#aiAcquisitionSelection');
- if(selection)selection.textContent=level.name+' · '+level.compute;
+ if(selection)selection.textContent=level.name;
  rootNode.querySelectorAll('[data-ai-level]').forEach(node=>node.setAttribute('aria-current',String(Number(node.dataset.aiLevel)===aiAcquisitionLevel)));
 }
 function toggleAiAcquisition(button){
@@ -3295,9 +3302,9 @@ function photoOcrFormHTML(inReader=false) {
  const ready=draft.trim().length>0&&!!state.geometryDraft?.hasGeometry&&
   state.geometryDraft.sections?.some(s=>s.lines?.length)&&draft.trim()===state.geometryRawText;
  return '<section class="photo-ocr-panel" aria-label="Riconoscimento foto">' +
-  '<div class="ai-acquisition-actions">' +
+  (inReader?'<div class="ai-acquisition-actions">':'') +
   '<button type="button" class="primary-btn photo-ocr-start" data-action="recognize-photo"' +
-  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Acquisizione classica') + '</button>' + aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML() +
+  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Acquisizione classica') + '</button>' + (inReader?aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML():'') +
    '<p class="photo-ocr-status" id="ocrStatus" aria-live="polite">' +
   escape(state.ocrStatus||'Dopo la lettura, correggi le parole e gli accordi.') + '</p>' +
   '<div class="field"><label for="photoOcrText">Trascrizione da verificare</label>' +
@@ -3395,13 +3402,15 @@ async function recognizePhotoText(replaceExisting=false){
 function captureHTML(){
  return `<section class="panel capture-photo-card">
    <div class="photo-capture-actions">
-    <label class="primary-btn photo-capture-choice" for="photoCameraInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg><span>Scatta una foto</span></label>
+    <label class="outline-btn photo-capture-choice" for="photoCameraInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg><span>Scatta una foto</span></label>
     <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="visually-hidden-file" aria-label="Scatta una foto dello spartito">
     <label class="outline-btn photo-capture-choice" for="photoLibraryInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m4 17 5-5 4 4 3-3 4 4"/></svg><span>Scegli una foto</span></label>
     <input type="file" id="photoLibraryInput" accept="image/*" class="visually-hidden-file" aria-label="Scegli una fotografia dello spartito">
     <label class="outline-btn photo-capture-choice" for="songImportCaptureInput"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></svg><span>Importa brano</span></label>
     <input type="file" id="songImportCaptureInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa un file brano Cantoria">
+    <button type="button" class="outline-btn photo-capture-choice" data-action="toggle-ai-acquisition" aria-controls="aiAcquisitionPanel" aria-expanded="${aiAcquisitionOpen}"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2zM19 15v6m-3-3h6"/></svg><span>Acquisizione AI</span></button>
    </div>
+   ${aiAcquisitionPanelHTML()}
    ${state.photoURL?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
       <div class="field"><input id="photoSongTitle" name="photoSongTitle" aria-label="Titolo del canto" maxlength="160" value="${escapeAttr(state.photoTitle||'')}" placeholder="Titolo del canto" autocomplete="off"><input id="photoSongAuthor" name="photoSongAuthor" aria-label="Autore o compositore" maxlength="160" value="${escapeAttr(state.photoAuthor||'')}" placeholder="Autore / compositore" autocomplete="off" style="margin-top:8px"></div>
       <div class="field capture-liturgical-field"><label for="photoSongLiturgicalRole">Funzione liturgica</label>
@@ -3411,7 +3420,7 @@ function captureHTML(){
        </select></div>
       ${photoOcrFormHTML(false)}
       <p class="photo-draft-notice">Titolo e autore vengono riconosciuti dalla foto quando leggibili. La foto originale resta associata al brano.</p>
-     </form>`:`<p class="photo-capture-hint">Fotografa lo spartito per iniziare.</p><div class="ai-capture-before-photo">${aiAcquisitionToggleHTML()}${aiAcquisitionPanelHTML()}</div>`}
+     </form>`:`<p class="photo-capture-hint">Fotografa lo spartito per iniziare.</p>`}
   </section>`;
 }
 function updateDiagnosticPanel(data){

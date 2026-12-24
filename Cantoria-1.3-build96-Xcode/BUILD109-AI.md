@@ -1,0 +1,3 @@
+# Cantoria 1.3 · build 109
+
+Schermata Acquisisci: quattro controlli dello stesso stile e dimensione (Scatta una foto, Scegli una foto, Importa brano, Acquisizione AI) in griglia 2×2. Il pannello AI compare sotto la griglia su richiesta, prima o dopo la selezione della foto. L'OCR classico rimane utilizzabile dopo aver selezionato una foto. Livelli generici Bassa, Media, Alta e Massima: nessun modello o prezzo presunto; il catalogo autorizzato verrà risolto a runtime quando l'integrazione sarà disponibile. Nessun invio, nessuna fatturazione e avvio disabilitato fino ad autorizzazione. Numerazione 109 nei sorgenti, progetto Xcode e cache. TestFlight solo Xcode Cloud.
