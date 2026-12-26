@@ -848,7 +848,7 @@
 .mass-list-action-row{margin-bottom:12px;display:flex;justify-content:flex-start}
 .mass-list-action-row .primary-btn{min-height:42px}
 .library-find-row{
- display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+ display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;
  gap:8px!important;width:100%;align-items:stretch;margin:0 0 14px
 }
 .library-find-row .search-bar{
@@ -875,11 +875,15 @@
  font:700 clamp(10px,2.5vw,14px)/1.15 ui-sans-serif,-apple-system,sans-serif!important;
  text-overflow:ellipsis!important;white-space:nowrap!important
 }
+@media screen and (max-width:600px){
+ .library-find-row{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .library-find-row .search-bar input,.library-find-row .library-filter-bar select{font-size:13px!important}
+}
 @media screen and (max-width:360px){
  .library-find-row{gap:5px!important}
  .library-find-row .search-bar{padding:0 4px!important}
  .library-find-row .search-bar .flat-ui-icon{width:13px;height:13px;flex-basis:13px}
- .library-find-row .library-filter-bar select{padding-left:4px!important;font-size:10px!important}
+ .library-find-row .library-filter-bar select{padding-left:5px!important;font-size:12px!important}
 }
 /* Keep Mass controls readable without wasting landscape height. */
 .topbar-section.topbar-mass-detail{min-height:calc(115px + env(safe-area-inset-top,0px))!important;
@@ -2764,7 +2768,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:114};
+const releaseInfo={version:'1.3',build:115};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -2772,7 +2776,7 @@ try{miniFlowEnabled=localStorage.getItem('cantoria-mini-flow')!=='off';}catch(_)
 const LITURGICAL_RITE_KEY='cantoria-liturgical-rite-v1';
 let liturgicalRite='roman';
 try{if(localStorage.getItem(LITURGICAL_RITE_KEY)==='ambrosian')liturgicalRite='ambrosian';}catch(_){/* local storage unavailable */}
-const state = { view: 'home', filter: '', libraryAuthor: '', librarySort: 'title-asc', libraryOpenId: null, massId: null, songId: null, massItemId: null, shift: 0, page: 0, modal: null, songMetaDraft: null, photoURL: null, photoTitle: '', photoAuthor: '', photoLiturgicalRole: '', photoMetadata: null, ocrText: '', geometryDraft: null, geometryRawText: '', ocrBusy: false, ocrStatus: '', toast: '', fontScale: 1 };
+const state = { view: 'home', filter: '', libraryAuthor: '', libraryMoment: '', librarySort: 'title-asc', libraryOpenId: null, massId: null, songId: null, massItemId: null, shift: 0, page: 0, modal: null, songMetaDraft: null, photoURL: null, photoTitle: '', photoAuthor: '', photoLiturgicalRole: '', photoMetadata: null, ocrText: '', geometryDraft: null, geometryRawText: '', ocrBusy: false, ocrStatus: '', toast: '', fontScale: 1 };
 let toastTimer;
 const escape = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const escapeAttr = escape;
@@ -3035,6 +3039,12 @@ function libraryHTML(){
  const collator=new Intl.Collator('it',{sensitivity:'base',numeric:true});
  const query=String(state.filter||'').trim().toLocaleLowerCase('it');
  const author=String(state.libraryAuthor||'');
+ const selectedMoment=String(state.libraryMoment||'');
+ const songMoment=song=>String(song.liturgicalRole||'').trim()||String(song.liturgicalFunction||'').trim();
+ const moments=[];
+ for(const song of store.songs){const moment=songMoment(song);if(moment&&!moments.some(value=>collator.compare(value,moment)===0))moments.push(moment);}
+ if(selectedMoment&&!moments.some(value=>collator.compare(value,selectedMoment)===0))moments.push(selectedMoment);
+ moments.sort((a,b)=>collator.compare(a,b));
  const sort=String(state.librarySort||'title-asc');
  const authors=Array.from(new Set(store.songs.map(song=>String(song.author||'').trim()).filter(Boolean)))
   .sort((a,b)=>collator.compare(a,b));
@@ -3042,7 +3052,8 @@ function libraryHTML(){
   const title=String(song.title||'');
   const composer=String(song.author||'');
   return (!query||title.toLocaleLowerCase('it').includes(query)||composer.toLocaleLowerCase('it').includes(query))&&
-   (!author||collator.compare(composer.trim(),author)===0);
+   (!author||collator.compare(composer.trim(),author)===0)&&
+   (!selectedMoment||collator.compare(songMoment(song),selectedMoment)===0);
  }).sort((a,b)=>{
   const byAuthor=sort.startsWith('author-');
   const key=byAuthor?'author':'title';
@@ -3056,10 +3067,11 @@ function libraryHTML(){
   return collator.compare(String(a[secondary]||''),String(b[secondary]||''))||
    collator.compare(String(a.id||''),String(b.id||''));
  });
- return `<div class="library-find-row" role="group" aria-label="Ricerca, filtro autore e ordine dei canti">
+ return `<div class="library-find-row" role="group" aria-label="Ricerca, filtri autore e momento liturgico, ordinamento dei canti">
   <label class="search-bar"><svg class="flat-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2"/><path d="m15 15 5.3 5.3"/></svg><input id="search" type="search" placeholder="Cerca titolo…" value="${escapeAttr(state.filter||'')}" autocomplete="off" aria-label="Cerca per titolo o autore"></label>
-  <div class="library-filter-bar" role="group" aria-label="Filtra per autore e ordina i canti">
+  <div class="library-filter-bar" role="group" aria-label="Filtra per autore e momento liturgico e ordina i canti">
    <select id="libraryAuthorFilter" aria-label="Filtra per autore"><option value="">Tutti gli autori</option>${authors.map(name=>`<option value="${escapeAttr(name)}" ${collator.compare(name,author)===0?'selected':''}>${escape(name)}</option>`).join('')}</select>
+   <select id="libraryMomentFilter" aria-label="Filtra per momento liturgico"><option value="">Momento liturgico</option>${moments.map(moment=>`<option value="${escapeAttr(moment)}" ${collator.compare(moment,selectedMoment)===0?'selected':''}>${escape(moment)}</option>`).join('')}</select>
    <select id="librarySort" aria-label="Ordine alfabetico dei brani">
     <option value="title-asc" ${sort==='title-asc'?'selected':''}>Titolo A–Z</option>
     <option value="title-desc" ${sort==='title-desc'?'selected':''}>Titolo Z–A</option>
@@ -3070,7 +3082,7 @@ function libraryHTML(){
   <div class="tiles library-song-list">${songs.map(song=>{
    const expanded=state.libraryOpenId===song.id;
    const hasAuthor=!!String(song.author||'').trim();
-   const moment=String(song.liturgicalRole||song.liturgicalFunction||'').trim().slice(0,90);
+   const moment=songMoment(song).slice(0,90);
    return `<article class="song-card library-song-card ${expanded?'library-card-expanded':'library-card-collapsed'} ${hasAuthor?'library-has-author':''}" role="button" tabindex="0" data-action="toggle-library-card" data-song="${escapeAttr(song.id)}" aria-expanded="${expanded?'true':'false'}" aria-label="${expanded?'Chiudi':'Espandi'} le azioni per ${escapeAttr(song.title)}">
      <div class="song-cover">${CATHOLIC_CORNER}<div class="cover-content"><div class="cover-label">${escape(song.title)}</div>${hasAuthor?`<div class="cover-author">(${escape(String(song.author).trim())})</div>`:''}${moment?`<div class="cover-liturgical">${escape(moment)}</div>`:''}</div>
      ${expanded?`<button class="card-delete-btn" type="button" data-action="ask-delete-song" data-song="${escapeAttr(song.id)}" title="Elimina brano" aria-label="Elimina ${escapeAttr(song.title)}">×</button>`:`<svg class="library-disclosure" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`}
@@ -3923,7 +3935,7 @@ function modalHTML(){const m=state.modal;
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>I canti di ogni Messa sono ordinati automaticamente per momento liturgico.</li><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>I canti di ogni Messa sono ordinati automaticamente per momento liturgico.</li><li>Biblioteca: filtro per momento liturgico combinabile con autore e ricerca.</li><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
@@ -4870,6 +4882,7 @@ root.addEventListener('change',async e=>{
  if(e.target.closest('#addToMassForm')&&(e.target.name==='label'||e.target.name==='massId')){updateMassSongSuggestions();return;}
  if(e.target.id==='photoSongLiturgicalRole'){state.photoLiturgicalRole=e.target.value;return;}
  if(e.target.id==='libraryAuthorFilter'){state.libraryAuthor=e.target.value;render();return;}
+ if(e.target.id==='libraryMomentFilter'){state.libraryMoment=e.target.value;render();return;}
  if(e.target.id==='librarySort'){state.librarySort=e.target.value;render();return;}
  if(e.target.matches('#bandColorsForm select')){
   const preview=root.querySelector('[data-preview="'+e.target.name+'"]');
@@ -4887,7 +4900,7 @@ root.addEventListener('change',async e=>{
  try{
   if(file.size>3000000)throw new Error('File troppo grande');
   const song=importSongFile(await file.text());
-  resetCaptureFlow();state.view='library';state.filter='';state.libraryAuthor='';
+  resetCaptureFlow();state.view='library';state.filter='';state.libraryAuthor='';state.libraryMoment='';
   notify('Brano importato: '+song.title);
  }catch(err){notify('Importazione non riuscita: '+err.message);}
  return;
