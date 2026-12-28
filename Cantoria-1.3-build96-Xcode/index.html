@@ -2695,8 +2695,8 @@ function loadStore() {
   return seed();
 }
 function saveStore(store) { try { localStorage.setItem(KEY, JSON.stringify(store)); return true; } catch(e) { return false; } }
-async function exportJSON(store){
- const data=JSON.stringify(store,null,2),name='Cantoria-backup-'+new Date().toISOString().slice(0,10)+'.json';
+async function exportJSON(store,options={}){
+ const data=JSON.stringify(store,null,2),name=options.name||'Cantoria-backup-'+new Date().toISOString().slice(0,10)+'.json',title=options.title||'Backup Cantoria',dialogTitle=options.dialogTitle||'Salva il backup su File';
  const native=window.Capacitor?.isNativePlatform?.()||['ios','android'].includes(window.Capacitor?.getPlatform?.());
  if(native){
   const files=window.Capacitor?.Plugins?.Filesystem,share=window.Capacitor?.Plugins?.Share;
@@ -2704,13 +2704,13 @@ async function exportJSON(store){
   const output=await files.writeFile({path:name,data,directory:'CACHE',encoding:'utf8'});
   const uri=output?.uri||(await files.getUri({path:name,directory:'CACHE'})).uri;
   if(!uri)throw new Error('Impossibile preparare il file di backup.');
-  try{await share.share({title:'Backup Cantoria',files:[uri],dialogTitle:'Salva il backup su File'});}
+  try{await share.share({title,files:[uri],dialogTitle});}
   catch(err){if(err?.name==='AbortError'||/cancel/i.test(err?.message||''))return;throw err;}
   return;
  }
  const file=new File([data],name,{type:'application/json'});
  if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
-  try{await navigator.share({title:'Backup Cantoria',files:[file]});}
+  try{await navigator.share({title,files:[file]});}
   catch(err){if(err?.name!=='AbortError')throw err;}
   return;
  }
@@ -2768,7 +2768,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:128};
+const releaseInfo={version:'1.3',build:129};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3306,8 +3306,26 @@ function appleAIInstructionsHTML(){
  '<button type="button" class="outline-btn" data-action="reset-apple-ai-instructions">Ripristina originali</button></details>';
 }
 // Build 128: Qwen only, local visual benchmark.
-let qwenInstalling=false,qwenInstallMessage='',qwenModelReady=false,qwenRunActive=false,qwenPanelOpen=false;
+let qwenInstalling=false,qwenInstallMessage='',qwenModelReady=false,qwenRunActive=false,qwenPanelOpen=false,cantoriaAIPanelOpen=false;
 function qwenBridge(){return window.Capacitor?.isNativePlatform?.()?window.Capacitor?.Plugins?.CantoriaQwenLocal:null;}
+// Cantoria AI: independent dataset collection. No substitute engine is invoked while the model is unavailable.
+function cantoriaAIExamples(){
+ return store.songs.filter(song=>typeof song.photoData==='string'&&/^data:image\//i.test(song.photoData)&&genuineLyricLines(song.sections)>0);
+}
+function cantoriaAIPanelHTML(){
+ const candidates=cantoriaAIExamples();
+ return '<section class="ai-acquisition-panel" aria-label="Cantoria AI">'+
+ '<p><strong>Cantoria AI</strong></p><p role="status">Modello dedicato non ancora disponibile. Quando sarà addestrato, funzionerà sul dispositivo senza Qwen o servizi esterni.</p>'+
+ '<p>'+candidates.length+' '+(candidates.length===1?'esempio con foto e testo':'esempi con foto e testo')+' nella biblioteca. Le trascrizioni verranno verificate prima dell’addestramento.</p>'+
+ '<button type="button" class="outline-btn" data-action="cantoria-ai-export"'+(!candidates.length?' disabled':'')+'>Esporta esempi di addestramento</button>'+
+ '</section>';
+}
+async function exportCantoriaAIExamples(){
+ const songs=cantoriaAIExamples();if(!songs.length){notify('Non ci sono ancora esempi con foto e testo.');return;}
+ const data={format:'cantoria-ai-examples',formatVersion:1,exportedAt:new Date().toISOString(),requiresReview:true,examples:songs.map(s=>({song:normalizedSong(s),verified:s.verified===true,requiresReview:true}))};
+ try{await exportJSON(data,{name:'Cantoria-AI-esempi-'+new Date().toISOString().slice(0,10)+'.json',title:'Esempi Cantoria AI',dialogTitle:'Salva gli esempi su File'});}
+ catch(err){notify('Esportazione non riuscita: '+String(err?.message||err));}
+}
 function qwenPanelHTML(){
  return '<section class="ai-acquisition-panel" aria-label="Qwen locale">'+
  '<p><strong>Qwen3-VL · test locale</strong></p><p>Modello da scaricare una volta (circa 1,8 GB). Poi la fotografia resta sul dispositivo.</p>'+
@@ -3435,12 +3453,13 @@ function clearCaptureDraft(){
  captureOcrProgress=0;captureOcrStage='';
 }
 function resetCaptureFlow(){
- qwenPanelOpen=false;
+ qwenPanelOpen=false;cantoriaAIPanelOpen=false;
  if(qwenRunActive){qwenRunActive=false;try{void qwenBridge()?.cancel?.()?.catch?.(()=>{});}catch(_){}}
  captureEpoch++;ocrRunId++;captureLoading=false;captureLoadingStage='';capturePdf=null;captureMessage='';captureMode='';capturePendingMode='';captureOcrIndeterminate=false;state.ocrBusy=false;releaseOcrWorker(activeOcrWorker);activeOcrWorker=null;clearCaptureDraft();
 }
 function selectCaptureMode(mode){
  if(!['manual','qwen'].includes(mode)||state.ocrBusy||captureLoading||state.view!=='capture')return;
+ cantoriaAIPanelOpen=false;
  const picker=document.getElementById('photoFileInput');
  if(!picker)return;
  // Keep the current draft until a file is actually selected; cancellation changes nothing.
@@ -3821,17 +3840,18 @@ function captureHTML(){
  const importIcon=captureIcon('<path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>');
  return `<section class="panel capture-photo-card">
    <div class="photo-capture-actions">
-    <button type="button" class="primary-btn photo-capture-choice" data-action="capture-mode" data-mode="qwen" aria-pressed="${captureMode==='qwen'}"${disabled}>${aiIcon}<span>Qwen AI</span></button>
+    <button type="button" class="primary-btn photo-capture-choice" data-action="cantoria-ai-manage" aria-pressed="${cantoriaAIPanelOpen}"${disabled}>${modelIcon}<span>Cantoria AI</span></button>
+    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="qwen" aria-pressed="${captureMode==='qwen'}"${disabled}>${aiIcon}<span>Qwen AI</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="manual" aria-pressed="${captureMode==='manual'}"${disabled}>${manualIcon}<span>Manuale</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-import"${disabled}>${importIcon}<span>Importazione</span></button>
-    <button type="button" class="outline-btn photo-capture-choice" data-action="qwen-manage" aria-pressed="${qwenPanelOpen}"${disabled}>${modelIcon}<span>Modello Qwen</span></button>
    </div>
    <input type="file" id="photoFileInput" accept="image/*,.pdf,application/pdf" class="visually-hidden-file" aria-label="Scegli foto, scatta foto o seleziona un file">
    <input type="file" id="songImportCaptureInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa un file brano Cantoria">
    ${captureProgressHTML()}
    ${captureMessage?`<p class="capture-message" role="alert">${escape(captureMessage)}</p>`:''}
    ${capturePdfPickerHTML()}
-   ${(captureMode==='qwen'||qwenPanelOpen)&&!busy?qwenPanelHTML():''}
+   ${cantoriaAIPanelOpen&&!busy?cantoriaAIPanelHTML():''}
+   ${!cantoriaAIPanelOpen&&(captureMode==='qwen'||qwenPanelOpen)&&!busy?qwenPanelHTML():''}
    ${state.photoURL&&['manual','qwen'].includes(captureMode)&&!busy?appleAIInstructionsHTML():''}
    ${state.photoURL&&['manual','qwen'].includes(captureMode)&&busy?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Spartito in analisi">`:''}
    ${state.photoURL&&['manual','qwen'].includes(captureMode)&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
@@ -3873,7 +3893,7 @@ function followToleranceLabel(value){
  return n<25?'Molto reattivo':n<50?'Reattivo':n<70?'Equilibrato':n<90?'Prudente':'Molto prudente';
 }
 function settingsHTML(){
- return `<div class="form-wrap"><div class="panel"><h3>Istruzioni AI</h3>${appleAIInstructionsHTML()}</div>${qwenPanelHTML()}
+ return `<div class="form-wrap"><div class="panel"><h3>Istruzioni Qwen</h3>${appleAIInstructionsHTML()}</div>${cantoriaAIPanelHTML()}${qwenPanelHTML()}
  <div class="panel liturgical-settings">
   <h3>Calendario liturgico</h3>
   <p>I colori dell'app e i suggerimenti per i canti cambiano automaticamente con la data. Le Messe programmate usano il proprio giorno di celebrazione.</p>
@@ -4726,6 +4746,8 @@ root.addEventListener('click',e=>{
   notify('Partitura eliminata dalla biblioteca e dalle scalette.');return;
  }
  if(action==='qwen-test-photo'){const song=currentSong();if(!song?.photoData)return;const image=song.photoData,title=song.title,author=song.author;resetCaptureFlow();go('capture');captureMode='qwen';state.photoURL=image;state.photoTitle=title;state.photoAuthor=author||'';recognizePhotoText(false,'qwen');return;}
+ if(action==='cantoria-ai-manage'){cantoriaAIPanelOpen=!cantoriaAIPanelOpen;render();return;}
+ if(action==='cantoria-ai-export'){exportCantoriaAIExamples();return;}
  if(action==='qwen-manage'){qwenPanelOpen=!qwenPanelOpen;render();if(qwenPanelOpen)checkQwenModel();return;}
  if(action==='qwen-status'){checkQwenModel();return;}
  if(action==='qwen-install'){installQwenModel();return;}
