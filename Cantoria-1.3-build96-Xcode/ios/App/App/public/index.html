@@ -2575,14 +2575,14 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
 #flowReader .flow-reader-footer button{white-space:normal}
 @media(orientation:portrait){.reader-layer:has(.reader-flow-toggle) .reader-title{align-self:flex-end!important;padding:0 12px 8px!important}.reader-layer:has(.reader-flow-toggle) .reader-toolbar-right{gap:4px!important}.reader-layer .reader-flow-toggle{flex-basis:36px!important;min-width:36px!important;width:36px!important}}
 </style><style id="cantoria-build111-capture">
-.capture-photo-card .photo-capture-actions{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:1fr;gap:8px!important;align-items:stretch;width:100%;max-width:680px;margin:0 auto}
-.capture-photo-card .photo-capture-actions>.photo-capture-choice{box-sizing:border-box!important;width:100%!important;height:100%!important;min-height:96px!important;margin:0!important;padding:12px 8px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:8px!important;border:1px solid var(--liturgical-primary,#194638)!important;border-radius:13px!important;color:var(--liturgical-primary,#194638)!important;background:color-mix(in srgb,var(--liturgical-primary,#194638) 15%,transparent)!important;font:700 clamp(13px,3vw,16px)/1.2 -apple-system,BlinkMacSystemFont,Arial,sans-serif!important;box-shadow:none!important;text-align:center;cursor:pointer}
-.capture-photo-card .photo-capture-actions>.photo-capture-choice .flat-ui-icon{width:29px;height:29px;flex:0 0 29px}
+.capture-photo-card .photo-capture-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:repeat(2,minmax(100px,1fr));gap:10px!important;align-items:stretch;width:100%;max-width:680px;margin:0 auto}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice{box-sizing:border-box!important;width:100%!important;height:100%!important;min-height:96px!important;margin:0!important;padding:12px 8px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:8px!important;border:1px solid var(--liturgical-accent,#194638)!important;border-radius:13px!important;color:var(--liturgical-accent,#194638)!important;background:var(--liturgical-soft,rgba(23,70,56,.15))!important;font:700 clamp(13px,3vw,16px)/1.2 -apple-system,BlinkMacSystemFont,Arial,sans-serif!important;box-shadow:none!important;text-align:center;cursor:pointer}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice .flat-ui-icon{width:32px;height:32px;flex:0 0 32px;color:inherit;stroke:currentColor!important;opacity:1!important;visibility:visible!important}
 .capture-photo-card .photo-capture-actions>.photo-capture-choice:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .capture-photo-card .photo-capture-actions>.photo-capture-choice[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:1px}
 .capture-photo-card>.ai-acquisition-panel{max-width:680px;margin:12px auto;width:100%;box-sizing:border-box}
 .photo-ocr-panel>.photo-ocr-start{width:100%;min-height:44px}
-.capture-photo-card .photo-capture-actions>.photo-capture-choice{font-size:clamp(11px,2.8vw,16px)!important;overflow-wrap:normal!important;padding:10px 3px!important;min-height:94px!important}
+.capture-photo-card .photo-capture-actions>.photo-capture-choice{font-size:clamp(14px,3.4vw,16px)!important;overflow-wrap:normal!important;padding:12px 8px!important;min-height:100px!important}
 .capture-photo-card .photo-capture-actions>.photo-capture-choice:disabled{opacity:.55}
 .capture-pdf-page,.capture-progress{max-width:680px;margin:12px auto;width:100%;display:grid;gap:8px;box-sizing:border-box}
 .capture-pdf-page select{width:100%;min-height:40px}
@@ -2768,7 +2768,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:118};
+const releaseInfo={version:'1.3',build:128};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3300,13 +3300,13 @@ const CANTORIA_APPLE_AI_DEFAULT="Trascrivi solo ciò che è visibile nello spart
 const CANTORIA_APPLE_AI_KEY='cantoria.apple-ai.instructions.v1';
 function appleAIInstructions(){try{return localStorage.getItem(CANTORIA_APPLE_AI_KEY)||CANTORIA_APPLE_AI_DEFAULT;}catch(_){return CANTORIA_APPLE_AI_DEFAULT;}}
 function appleAIInstructionsHTML(){
- return '<details class="ai-acquisition-panel"><summary>Istruzioni Apple Intelligence</summary>'+
+ return '<details class="ai-acquisition-panel"><summary>Istruzioni Qwen</summary>'+
  '<label for="appleAIInstructions">Istruzioni di conversione</label><textarea id="appleAIInstructions" rows="8" maxlength="8000">'+escape(appleAIInstructions())+'</textarea>'+
  '<button type="button" class="outline-btn" data-action="save-apple-ai-instructions">Salva istruzioni</button> '+
  '<button type="button" class="outline-btn" data-action="reset-apple-ai-instructions">Ripristina originali</button></details>';
 }
-// Build 118: opt-in Qwen hardware benchmark.
-let qwenInstalling=false,qwenInstallMessage='',qwenModelReady=false,qwenRunActive=false;
+// Build 128: Qwen only, local visual benchmark.
+let qwenInstalling=false,qwenInstallMessage='',qwenModelReady=false,qwenRunActive=false,qwenPanelOpen=false;
 function qwenBridge(){return window.Capacitor?.isNativePlatform?.()?window.Capacitor?.Plugins?.CantoriaQwenLocal:null;}
 function qwenPanelHTML(){
  return '<section class="ai-acquisition-panel" aria-label="Qwen locale">'+
@@ -3358,7 +3358,7 @@ function qwenRawMetadata(raw){
  return {...fields,transcription:out.join('\n').trim()};
 }
 function aiAcquisitionPanelHTML(forceOpen=false){
- return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel"'+(forceOpen||aiAcquisitionOpen?'':' hidden')+'><p>Apple Intelligence · locale · 0 €</p>'+appleAIInstructionsHTML()+'</section>';
+ return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel"'+(forceOpen||aiAcquisitionOpen?'':' hidden')+'><p>Qwen · locale · 0 €</p>'+qwenPanelHTML()+appleAIInstructionsHTML()+'</section>';
 }
 function setAiAcquisitionLevel(value,rootNode){
  aiAcquisitionLevel=aiLevelSelection(value);
@@ -3435,11 +3435,12 @@ function clearCaptureDraft(){
  captureOcrProgress=0;captureOcrStage='';
 }
 function resetCaptureFlow(){
+ qwenPanelOpen=false;
  if(qwenRunActive){qwenRunActive=false;try{void qwenBridge()?.cancel?.()?.catch?.(()=>{});}catch(_){}}
  captureEpoch++;ocrRunId++;captureLoading=false;captureLoadingStage='';capturePdf=null;captureMessage='';captureMode='';capturePendingMode='';captureOcrIndeterminate=false;state.ocrBusy=false;releaseOcrWorker(activeOcrWorker);activeOcrWorker=null;clearCaptureDraft();
 }
 function selectCaptureMode(mode){
- if(!['manual','ai','qwen'].includes(mode)||state.ocrBusy||captureLoading||state.view!=='capture')return;
+ if(!['manual','qwen'].includes(mode)||state.ocrBusy||captureLoading||state.view!=='capture')return;
  const picker=document.getElementById('photoFileInput');
  if(!picker)return;
  // Keep the current draft until a file is actually selected; cancellation changes nothing.
@@ -3466,7 +3467,7 @@ function manualConfirmActionsHTML(busy=false){
   '<button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function capturePendingActionsHTML(){
- if(['manual','ai','qwen'].includes(captureMode))return manualConfirmActionsHTML(true);
+ if(['manual','qwen'].includes(captureMode))return manualConfirmActionsHTML(true);
  return '<div class="capture-final-actions"><button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function setCaptureOCRProgress(value,stage){
@@ -3526,10 +3527,10 @@ async function finishCaptureImage(image,epoch,mode){
  if(!captureStillCurrent(epoch,mode))return;
  if(!validCaptureImage(image))throw new Error('Immagine non valida o troppo grande.');
  clearCaptureDraft();state.photoURL=image;capturePdf=null;captureLoading=false;captureLoadingStage='';captureMessage='';
- if(mode==='ai')await recognizePhotoText();else if(mode==='qwen')await recognizePhotoText(false,'qwen');else {state.ocrStatus='Trascrivi manualmente oppure avvia Apple Intelligence.';render();}
+ if(mode==='qwen')await recognizePhotoText();else {state.ocrStatus='Trascrivi manualmente oppure avvia Qwen.';render();}
 }
 async function loadCaptureFile(file){
- if(!file||!['manual','ai','qwen'].includes(capturePendingMode)||captureLoading||state.ocrBusy||state.view!=='capture')return;
+ if(!file||!['manual','qwen'].includes(capturePendingMode)||captureLoading||state.ocrBusy||state.view!=='capture')return;
  const mode=capturePendingMode;capturePendingMode='';captureMode=mode;
  const epoch=++captureEpoch;
  captureLoading=true;captureMessage='';clearCaptureDraft();capturePdf=null;captureLoadingStage='Lettura del file selezionato…';
@@ -3570,17 +3571,16 @@ function photoOcrFormHTML(inReader=false) {
  const draft=String(state.ocrText||'');
  const raw=String(state.geometryDraft?.diagnostics?.rawOcrText||'');
  const ready=manualScoreReady();
- const qwen=captureMode==='qwen'&&!inReader;
  return '<section class="photo-ocr-panel" aria-label="Riconoscimento foto">' +
   (inReader?'<div class="ai-acquisition-actions">':'') +
-  '<button type="button" class="primary-btn photo-ocr-start" data-action="'+(qwen?'recognize-qwen':'recognize-photo')+'"' +
-  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':qwen?'Analizza con Qwen':'Analizza con Apple Intelligence') + '</button>' + (inReader?aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML():'') +
+  '<button type="button" class="primary-btn photo-ocr-start" data-action="recognize-qwen"' +
+  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Analizza con Qwen') + '</button>' + (inReader?aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML():'') +
    '<p class="photo-ocr-status" id="ocrStatus" aria-live="polite">' +
   escape(state.ocrStatus||'Dopo la lettura, correggi le parole e gli accordi.') + '</p>' +
   '<div class="field"><label for="photoOcrText">Trascrizione da verificare</label>' +
   '<textarea id="photoOcrText" name="ocrText" rows="10" maxlength="20000" spellcheck="false" placeholder="Il testo riconosciuto comparirà qui. Puoi anche scriverlo a mano.">' +
   escape(draft) + '</textarea></div>' +
-  (raw&&raw!==draft?'<details class="photo-ocr-help"><summary>Risposta originale '+(qwen?'di Qwen':'di Apple Intelligence')+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text">'+escape(raw)+'</pre></details>':'') +
+  (raw&&raw!==draft?'<details class="photo-ocr-help"><summary>Risposta originale dell’IA</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text">'+escape(raw)+'</pre></details>':'') +
   '<details class="photo-ocr-help"><summary>Come correggere gli accordi</summary>' +
   '<p>Gli accordi sono tra parentesi quadre, nel punto in cui iniziano: es. Be[SOL]nedetto. Correggi il testo o sposta, aggiungi ed elimina gli accordi direttamente qui. Le righe non modificate conservano gli ancoraggi proposti dall’IA; le altre usano le posizioni che indichi. [?] indica un simbolo da verificare. Una riga di soli accordi resta strumentale. Inizia una sezione con # STROFA o # RITORNELLO.</p></details>' +
   (inReader ?
@@ -3742,8 +3742,8 @@ function manualSavedDiagnostics(sections){
  d.savedNeedsReview=anchors.filter(a=>a.needsReview).length+standalone.length;
  return d;
 }
-async function recognizePhotoText(replaceExisting=false,engine='apple'){
- const qwen=engine==='qwen',engineLabel=qwen?'Qwen3-VL':'Apple Intelligence';
+async function recognizePhotoText(replaceExisting=false){
+ const qwen=true,engineLabel='Qwen3-VL';
  if(state.ocrBusy)return;
  if(!state.songId){state.photoTitle=document.getElementById('photoSongTitle')?.value??state.photoTitle??'';state.photoAuthor=document.getElementById('photoSongAuthor')?.value??state.photoAuthor??'';}
  const image=state.songId?currentSong()?.photoData:state.photoURL;
@@ -3754,7 +3754,6 @@ async function recognizePhotoText(replaceExisting=false,engine='apple'){
  try{
   render();
   let result;
-  if(qwen){
    const native=qwenBridge();if(!native?.recognize)throw new Error('Qwen disponibile soltanto nell’app iOS.');
    qwenRunActive=true;
    const status=await native.status();if(!stillCurrent())return;
@@ -3763,11 +3762,6 @@ async function recognizePhotoText(replaceExisting=false,engine='apple'){
    if(!qwenModelReady)throw new Error('Scarica prima il modello Qwen (circa 1,8 GB).');
    const answer=await boundedOCR(native.recognize({image,instructions:appleAIInstructions()}),300000,'Tempo massimo Qwen superato.');
    result={...answer,...qwenRawMetadata(answer?.transcription)};
-  }else{
-   const native=window.Capacitor?.Plugins?.CantoriaOCRLocal;
-   if(!window.Capacitor?.isNativePlatform?.()||!native?.recognizeAI)throw new Error('Apple Intelligence visiva richiede la versione iOS/iPadOS 27 dell’app.');
-   result=await boundedOCR(native.recognizeAI({image,instructions:appleAIInstructions()}),180000,'Tempo massimo Apple Intelligence superato.');
-  }
   if(!stillCurrent())return;
   const raw=String(result?.transcription||'').trim();
   if(!raw||raw.length>20000)throw new Error('Trascrizione assente o troppo lunga.');
@@ -3823,23 +3817,24 @@ function captureHTML(){
  const disabled=busy?' disabled':'';
  const manualIcon=captureIcon('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>');
  const aiIcon=captureIcon('<path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2zM19 15v6m-3-3h6"/>');
+ const modelIcon=captureIcon('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx=".5"/>');
  const importIcon=captureIcon('<path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>');
  return `<section class="panel capture-photo-card">
    <div class="photo-capture-actions">
-    <button type="button" class="primary-btn photo-capture-choice" data-action="capture-mode" data-mode="ai" aria-pressed="${captureMode==='ai'}"${disabled}>${aiIcon}<span>Apple AI</span></button>
-    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="qwen" aria-pressed="${captureMode==='qwen'}"${disabled}>${aiIcon}<span>Qwen (test)</span></button>
+    <button type="button" class="primary-btn photo-capture-choice" data-action="capture-mode" data-mode="qwen" aria-pressed="${captureMode==='qwen'}"${disabled}>${aiIcon}<span>Qwen AI</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="manual" aria-pressed="${captureMode==='manual'}"${disabled}>${manualIcon}<span>Manuale</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-import"${disabled}>${importIcon}<span>Importazione</span></button>
+    <button type="button" class="outline-btn photo-capture-choice" data-action="qwen-manage" aria-pressed="${qwenPanelOpen}"${disabled}>${modelIcon}<span>Modello Qwen</span></button>
    </div>
    <input type="file" id="photoFileInput" accept="image/*,.pdf,application/pdf" class="visually-hidden-file" aria-label="Scegli foto, scatta foto o seleziona un file">
    <input type="file" id="songImportCaptureInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa un file brano Cantoria">
    ${captureProgressHTML()}
    ${captureMessage?`<p class="capture-message" role="alert">${escape(captureMessage)}</p>`:''}
    ${capturePdfPickerHTML()}
-   ${captureMode==='qwen'&&!busy?qwenPanelHTML():''}
-   ${state.photoURL&&['manual','ai','qwen'].includes(captureMode)&&!busy?appleAIInstructionsHTML():''}
-   ${state.photoURL&&['manual','ai','qwen'].includes(captureMode)&&busy?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Spartito in analisi">`:''}
-   ${state.photoURL&&['manual','ai','qwen'].includes(captureMode)&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
+   ${(captureMode==='qwen'||qwenPanelOpen)&&!busy?qwenPanelHTML():''}
+   ${state.photoURL&&['manual','qwen'].includes(captureMode)&&!busy?appleAIInstructionsHTML():''}
+   ${state.photoURL&&['manual','qwen'].includes(captureMode)&&busy?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Spartito in analisi">`:''}
+   ${state.photoURL&&['manual','qwen'].includes(captureMode)&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
       <div class="field"><input id="photoSongTitle" name="photoSongTitle" aria-label="Titolo del canto" maxlength="160" value="${escapeAttr(state.photoTitle||'')}" placeholder="Titolo del canto" autocomplete="off"><input id="photoSongAuthor" name="photoSongAuthor" aria-label="Autore o compositore" maxlength="160" value="${escapeAttr(state.photoAuthor||'')}" placeholder="Autore / compositore" autocomplete="off" style="margin-top:8px"></div>
       <div class="field capture-liturgical-field"><label for="photoSongLiturgicalRole">Funzione liturgica</label>
        <select id="photoSongLiturgicalRole" name="photoSongLiturgicalRole" aria-label="Funzione liturgica del canto">
@@ -4042,7 +4037,7 @@ function modalHTML(){const m=state.modal;
  if(m.type==='apple-ai-review'){return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-label="Trascrizione da verificare"><h2>Rivedi la trascrizione</h2>${photoOcrFormHTML(true)}<div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Chiudi</button></div></div></div>`;}
  if(m.type==='reparse-photo-confirm'){
   const song=currentSong();if(!song?.photoData)return '';
-  return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale tramite Apple Intelligence. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
+  return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale tramite Qwen. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
  if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>I canti di ogni Messa sono ordinati automaticamente per momento liturgico.</li><li>Biblioteca: filtro per momento liturgico combinabile con autore e ricerca.</li><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
@@ -4731,6 +4726,7 @@ root.addEventListener('click',e=>{
   notify('Partitura eliminata dalla biblioteca e dalle scalette.');return;
  }
  if(action==='qwen-test-photo'){const song=currentSong();if(!song?.photoData)return;const image=song.photoData,title=song.title,author=song.author;resetCaptureFlow();go('capture');captureMode='qwen';state.photoURL=image;state.photoTitle=title;state.photoAuthor=author||'';recognizePhotoText(false,'qwen');return;}
+ if(action==='qwen-manage'){qwenPanelOpen=!qwenPanelOpen;render();if(qwenPanelOpen)checkQwenModel();return;}
  if(action==='qwen-status'){checkQwenModel();return;}
  if(action==='qwen-install'){installQwenModel();return;}
  if(action==='qwen-cancel-install'){try{void qwenBridge()?.cancel?.()?.catch?.(()=>{});qwenInstallMessage='Annullamento download…';const label=document.getElementById('qwenInstallStatus');if(label)label.textContent=qwenInstallMessage;}catch(_){}return;}
