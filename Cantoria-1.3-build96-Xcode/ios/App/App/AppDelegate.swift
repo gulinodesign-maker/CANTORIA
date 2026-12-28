@@ -88,6 +88,7 @@ open class CantoriaBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(CantoriaMIDIPlugin())
         bridge?.registerPluginInstance(CantoriaPDFPlugin())
         bridge?.registerPluginInstance(CantoriaOCRLocalPlugin())
+        bridge?.registerPluginInstance(CantoriaQwenPlugin())
     }
 }
 
@@ -511,3 +512,171 @@ private struct CantoriaVisualTranscription {
     @Guide(description: "Trascrizione lineare, accordi tra parentesi quadre esattamente sul carattere iniziale della sillaba, sezioni # STROFA, # RITORNELLO, # INTRO o # FINALE") var transcription: String
 }
 #endif
+
+// CANTORIA_BUILD118_QWEN_BENCHMARK — independent, explicitly installed model.
+// Model weights are downloaded only by installModel; inference uses a local directory.
+import MLXVLM
+import MLX
+import os
+import MLXLMCommon
+import Hub
+import CoreImage
+
+@objc(CantoriaQwenPlugin)
+public final class CantoriaQwenPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "CantoriaQwenPlugin"
+    public let jsName = "CantoriaQwenLocal"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "installModel", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "recognize", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
+    ]
+    private let modelID = "mlx-community/Qwen3-VL-2B-Instruct-4bit"
+    private let modelRevision = "9c4f5209e57b31f4b9dfba735de3fb983739c9cc"
+    @MainActor private var operation: Task<Void, Never>?
+    @MainActor private var stage = ""
+    @MainActor private var fraction = 0.0
+
+    private func storageDirectory() throws -> URL {
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                              appropriateFor: nil, create: true)
+        var folder = root.appendingPathComponent("CantoriaQwen", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+        return folder
+    }
+    private func modelConfiguration() -> ModelConfiguration {
+        ModelConfiguration(id: modelID, revision: modelRevision)
+    }
+    private func localHub(offline: Bool) throws -> HubApi {
+        HubApi(downloadBase: try storageDirectory(), cache: nil, useOfflineMode: offline)
+    }
+    private func modelDirectory() throws -> URL {
+        modelConfiguration().modelDirectory(hub: try localHub(offline: true))
+    }
+    private func completeModel(at directory: URL) -> Bool {
+        let needed = ["config.json", "tokenizer.json", "tokenizer_config.json",
+                      "preprocessor_config.json", "model.safetensors", "generation_config.json"]
+        for file in needed {
+            guard FileManager.default.isReadableFile(atPath: directory.appendingPathComponent(file).path) else { return false }
+        }
+        let weights = directory.appendingPathComponent("model.safetensors")
+        let bytes = (try? weights.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard bytes >= 1_700_000_000 else { return false }
+        let config = directory.appendingPathComponent("config.json")
+        guard let data = try? Data(contentsOf: config),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              obj["model_type"] as? String == "qwen3_vl" else { return false }
+        return true
+    }
+    private func isReady() -> Bool {
+        guard let directory = try? modelDirectory() else { return false }
+        return completeModel(at: directory)
+    }
+    private func supportedDevice() -> Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return ProcessInfo.processInfo.physicalMemory >= 6_000_000_000
+        #endif
+    }
+    @MainActor private func publish(_ phase: String, _ progress: Double) {
+        stage = phase
+        fraction = min(1.0, max(0.0, progress.isFinite ? progress : 0.0))
+        notifyListeners("qwenProgress", data: ["stage": phase, "progress": fraction])
+    }
+    @objc public func status(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            call.resolve(["installed": isReady(), "busy": operation != nil,
+                          "supported": supportedDevice(), "availableMemoryBytes": Double(os_proc_available_memory()), "stage": stage, "progress": fraction])
+        }
+    }
+    @objc public func installModel(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            guard supportedDevice() else { call.reject("Qwen richiede un dispositivo reale con almeno 6 GB di RAM. Dispositivo di riferimento: iPhone 16 Pro Max."); return }
+            guard operation == nil else { call.reject("Qwen è già impegnato."); return }
+            if isReady() { call.resolve(["installed": true]); return }
+            operation = Task { @MainActor in
+                defer { self.operation = nil }
+                do {
+                    let root = try self.storageDirectory()
+                    if let free = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+                       free < 2_500_000_000 {
+                        call.reject("Liberare almeno 2,5 GB prima di scaricare Qwen."); return
+                    }
+                    self.publish("Download modello Qwen", 0)
+                    let directory = try await downloadModel(hub: self.localHub(offline: false),
+                                                           configuration: self.modelConfiguration()) { progress in
+                        let value = progress.fractionCompleted
+                        Task { @MainActor [weak self] in
+                            guard let self, self.stage == "Download modello Qwen" else { return }
+                            self.publish("Download modello Qwen", value)
+                        }
+                    }
+                    try Task.checkCancellation()
+                    guard self.completeModel(at: directory) else {
+                        call.reject("Download incompleto: riprova con una connessione Wi-Fi."); self.publish("", 0); return
+                    }
+                    self.publish("Modello pronto", 1)
+                    call.resolve(["installed": true])
+                } catch {
+                    self.publish("", 0)
+                    call.reject("Download Qwen: " + error.localizedDescription)
+                }
+            }
+        }
+    }
+    @objc public func cancel(_ call: CAPPluginCall) {
+        Task { @MainActor in operation?.cancel(); call.resolve() }
+    }
+    @objc public func recognize(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            guard supportedDevice() else { call.reject("Qwen non disponibile su questo dispositivo."); return }
+            guard operation == nil else { call.reject("Qwen è già impegnato."); return }
+            guard let directory = try? modelDirectory(), completeModel(at: directory) else {
+                call.reject("Scarica prima il modello Qwen (circa 1,8 GB)."); return
+            }
+            guard os_proc_available_memory() >= 2_800_000_000 else { call.reject("Memoria disponibile insufficiente per Qwen. Chiudi altre app e riprova."); return }
+            guard let image = call.getString("image"), image.count <= 3_000_000,
+                  let comma = image.firstIndex(of: ","),
+                  let bytes = Data(base64Encoded: String(image[image.index(after: comma)...])),
+                  let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let raster = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1800
+                  ] as CFDictionary) else { call.reject("Foto non leggibile."); return }
+            let instructions = String((call.getString("instructions") ?? "").prefix(8000))
+            operation = Task { @MainActor in
+                defer { Memory.clearCache(); self.operation = nil; self.publish("", 0) }
+                do {
+                    let started = Date()
+                    Memory.cacheLimit = 20 * 1024 * 1024
+                    self.publish("Caricamento Qwen locale", 0)
+                    // Directory configuration + offline Hub: no downloads or remote inference here.
+                    let config = ModelConfiguration(directory: directory)
+                    let model = try await VLMModelFactory.shared.loadContainer(hub: self.localHub(offline: true), configuration: config)
+                    try Task.checkCancellation()
+                    self.publish("Analisi visiva locale", 0)
+                    let session = ChatSession(model, instructions: instructions,
+                                              generateParameters: GenerateParameters(maxTokens: 2048, temperature: 0),
+                                              processing: .init(resize: nil))
+                    let prompt = """
+                    Leggi SOLO la fotografia allegata. Il testo cantato è prioritario: trascrivilo integralmente riga per riga anche se non riesci a riconoscere gli accordi. Non scambiare le sigle degli accordi per parole del canto. Non completare parti mancanti e non usare conoscenze esterne. Metti gli accordi leggibili tra parentesi quadre immediatamente prima della sillaba associata; se un accordo è illeggibile usa [?]. Usa solo le intestazioni # STROFA, # STROFA 2, # RITORNELLO, # INTRO, # PONTE, # FINALE. Se il titolo o l'autore sono visibili, scrivi TITOLO: e AUTORE: nelle prime righe; altrimenti omettili. Non scrivere spiegazioni, Markdown aggiuntivo o JSON. Le righe di soli accordi contengono esclusivamente sigle tra parentesi quadre. Non inventare note, accordi o parole.
+                    """
+                    let response = try await session.respond(to: prompt, image: .ciImage(CIImage(cgImage: raster)))
+                    try Task.checkCancellation()
+                    let raw = response.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !raw.isEmpty else { call.reject("Qwen non ha restituito testo."); return }
+                    call.resolve(["transcription": String(raw.prefix(20_000)), "rawResponse": String(raw.prefix(20_000)),
+                                  "model": self.modelID, "seconds": Date().timeIntervalSince(started)])
+                } catch {
+                    call.reject("Qwen locale: " + error.localizedDescription)
+                }
+            }
+        }
+    }
+}
