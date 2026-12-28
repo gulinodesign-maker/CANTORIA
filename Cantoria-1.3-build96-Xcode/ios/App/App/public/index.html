@@ -2768,7 +2768,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:116};
+const releaseInfo={version:'1.3',build:117};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3515,6 +3515,7 @@ async function selectCapturePdfPage(page){
 
 function photoOcrFormHTML(inReader=false) {
  const draft=String(state.ocrText||'');
+ const raw=String(state.geometryDraft?.diagnostics?.rawOcrText||'');
  const ready=manualScoreReady();
  return '<section class="photo-ocr-panel" aria-label="Riconoscimento foto">' +
   (inReader?'<div class="ai-acquisition-actions">':'') +
@@ -3523,8 +3524,9 @@ function photoOcrFormHTML(inReader=false) {
    '<p class="photo-ocr-status" id="ocrStatus" aria-live="polite">' +
   escape(state.ocrStatus||'Dopo la lettura, correggi le parole e gli accordi.') + '</p>' +
   '<div class="field"><label for="photoOcrText">Trascrizione da verificare</label>' +
-  '<textarea id="photoOcrText" name="ocrText" rows="10" maxlength="20000" spellcheck="false" placeholder="# STROFA&#10;Be[SOL]nedetto sei [RE]Signore">' +
+  '<textarea id="photoOcrText" name="ocrText" rows="10" maxlength="20000" spellcheck="false" placeholder="Il testo riconosciuto comparirà qui. Puoi anche scriverlo a mano.">' +
   escape(draft) + '</textarea></div>' +
+  (raw&&raw!==draft?'<details class="photo-ocr-help"><summary>Risposta originale di Apple Intelligence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text">'+escape(raw)+'</pre></details>':'') +
   '<details class="photo-ocr-help"><summary>Come correggere gli accordi</summary>' +
   '<p>Gli accordi sono tra parentesi quadre, nel punto in cui iniziano: es. Be[SOL]nedetto. Correggi il testo o sposta, aggiungi ed elimina gli accordi direttamente qui. Le righe non modificate conservano gli ancoraggi proposti dall’IA; le altre usano le posizioni che indichi. [?] indica un simbolo da verificare. Una riga di soli accordi resta strumentale. Inizia una sezione con # STROFA o # RITORNELLO.</p></details>' +
   (inReader ?
@@ -3552,9 +3554,83 @@ function manualPreview(sections){
   ...(sec.lines||[]).map(manualPreviewLine),
   ...(sec.chordRows||[]).map(row=>row.map(c=>'['+c+']').join(' '))]).join('\n');
 }
+// Build 117: the model's response is data, never a trusted serialization.
+// Normalize common presentation variants without supplying missing music or lyrics.
+function appleAIChordSymbol(token){
+ const cleaned=String(token||'').trim().replace(/♯/g,'#').replace(/♭/g,'b').replace(/[−–]/g,'-').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g,d=>String('⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(d))).replace(/\s+/g,'');
+ if(cleaned==='?'||cleaned==='7')return cleaned;
+ const chordName=window.CantoriaOCR?.chordName;
+ if(!chordName)return '';
+ const exact=chordName(cleaned);if(exact)return exact;
+ const notes={C:'DO',D:'RE',E:'MI',F:'FA',G:'SOL',A:'LA',B:'SI'};
+ // Convert notation, not harmony; the original spelling is kept in the raw response.
+ let english=cleaned.replace(/^([A-G])(?=[#b]?(?:$|[mM0-9+\-°(/]|dim|aug|sus|add))/i,(_,n)=>notes[n.toUpperCase()]);
+ english=english.replace(/\/([A-G])([#b]?)$/i,(_,n,acc)=>'/'+notes[n.toUpperCase()]+acc);
+ return chordName(english)||'';
+}
+function normalizeAppleAITranscription(text,title='',author=''){
+ const lines=[],warnings=[];
+ const mark=(kind,row)=>warnings.push({kind,line:row});
+ const comparable=v=>String(v||'').trim().replace(/^(?:titolo|autore|compositore)\s*:\s*/i,'').replace(/[*_#]+/g,'').trim().toLocaleLowerCase('it');
+ const knownTitle=comparable(title),knownAuthor=comparable(author);
+ let idx=0;
+ for(const original of String(text||'').replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
+  idx++;
+  let line=original.trim();if(!line){lines.push('');continue;}
+  if(/^(\x60{3,}|~{3,})[a-z0-9_-]*$/i.test(line)){mark('markdown',idx);continue;}
+  let headingMarker=/^#{1,6}\s*/.test(line);
+  let candidate=line.replace(/^#{1,6}\s*/,'').replace(/\s+#{1,6}$/,'').trim();
+  candidate=candidate.replace(/^(?:\*\*|__)(.+?)(?:\*\*|__)$/,'$1').trim();
+  const wrapped=candidate.match(/^\[([^\[\]]+)\]$/);
+  const label=wrapped?wrapped[1].trim():candidate;
+  // Accept known section names, roman/arabic numbering, and explicitly printed repeats.
+  const h=label.match(/^(?:(\d+|[IVXL]+)[°º.)]?\s+)?(INTRO(?:DUZIONE)?|STROFA|VERSE|RITORNELLO|RIT\.?|CORO|REFRAIN|CHORUS|PONTE|BRIDGE|FINALE|OUTRO|CODA)(?:\s+(\d+|[IVXL]+)(?:[°º.)])?)?(?=$|[\s:.\-–—(])/i);
+  if(h){
+   let tail=label.slice(h[0].length).trim(), repeat='';
+   const repeating=tail.match(/^[\s:.\-–—]*\(?\s*(?:[x×]\s*(\d+)|(\d+)\s*[x×]|(\d+)\s+volte)\s*\)?[\s:.]*$/i);
+   if(repeating){repeat=' (x'+(repeating[1]||repeating[2]||repeating[3])+')';tail='';}
+   const simple=/^[\s:.\-–—]*$/.test(tail);
+   const inline=headingMarker&&/^\s*[:–—]\s*\S/.test(tail);
+   if(simple||inline){
+    const type=h[2].toUpperCase().replace(/\.$/,'');
+    const base=/^(STROFA|VERSE)$/.test(type)?'STROFA':/^(RIT|RITORNELLO|CORO|REFRAIN|CHORUS)$/.test(type)?'RITORNELLO':/^INTRO/.test(type)?'INTRO':/^(FINALE|OUTRO|CODA)$/.test(type)?'FINALE':'PONTE';
+    const num=h[3]||h[1]||'';
+    const canonical='# '+base+(num?' '+num.toUpperCase():'')+repeat;
+    lines.push(canonical);if(canonical!==line)mark('intestazione',idx);
+    if(inline){line=tail.replace(/^\s*[:–—]\s*/,'');candidate=line;headingMarker=false;mark('testo su intestazione',idx);}
+    else continue;
+   }
+  }
+  // Skip only explicitly identified, matching metadata; do not discard unknown heading content.
+  if(headingMarker||/^(?:titolo|autore|compositore)\s*:/i.test(candidate)){
+   const key=comparable(candidate);
+   if((knownTitle&&key===knownTitle)||(knownAuthor&&key===knownAuthor)){mark('metadati',idx);continue;}
+  }
+  if(headingMarker){line=candidate;mark('intestazione da controllare',idx);}
+  else if(/^(?:\*\*|__).+(?:\*\*|__)$/.test(line)){line=candidate;mark('markdown',idx);}
+  // Preserve all unrecognized bracket annotations as text, marking plausible illegible chords only.
+  // Balanced tags are protected while repairing stray brackets so no entire stanza is discarded.
+  const spans=[];let cursor=0;
+  for(const match of line.matchAll(/\[([^\[\]\n]+)\]/g)){
+   const before=line.slice(cursor,match.index);
+   if(/[\[\]]/.test(before))mark('parentesi da controllare',idx);
+   spans.push(before.replace(/\[/g,'(').replace(/\]/g,')'));
+   const token=match[1].trim(),chord=appleAIChordSymbol(token);
+   if(chord){spans.push('['+chord+']');if(chord!==token)mark('sigla',idx);}
+   else if(/^(?:SOL|DO|RE|MI|FA|LA|SI|[A-G])(?=$|[\s#♯b♭0-9m+\-°/])/i.test(token)&&token.length<=20){spans.push('[?]');mark('accordo da controllare',idx);}
+   else{spans.push('('+token+')');mark('annotazione da controllare',idx);}
+   cursor=match.index+match[0].length;
+  }
+  const rest=line.slice(cursor);
+  if(/[\[\]]/.test(rest))mark('parentesi da controllare',idx);
+  spans.push(rest.replace(/\[/g,'(').replace(/\]/g,')'));
+  lines.push(spans.join(''));
+ }
+ return {text:lines.join('\n').trim(),warnings};
+}
 function parseEditedManualDraft(text,original){
  const sections=[];let sec=null,changed=0;
- const heading=/^#\s*(INTRO(?:DUZIONE)?|STROFA(?:\s+[\dIVX]+)?|RITORNELLO|CORO|REFRAIN|PONTE|BRIDGE|FINALE|OUTRO|CODA)\s*$/i;
+ const heading=/^#\s*((?:INTRO(?:DUZIONE)?|STROFA|RITORNELLO|CORO|REFRAIN|PONTE|BRIDGE|FINALE|OUTRO|CODA)(?:\s+[\dIVXL]+)?(?:\s+\(x\d+\))?)\s*$/i;
  const originalRows=new Map(),originalBands=new Map();
  for(const group of original||[]){
   const remember=(chords,geometry)=>{if(!chords?.length)return;const raw=chords.map(c=>'['+c+']').join(' ');const list=originalBands.get(raw)||[];list.push(geometry);originalBands.set(raw,list);};
@@ -3573,7 +3649,7 @@ function parseEditedManualDraft(text,original){
   let lyric='',last=0;const anchors=[];
   for(const m of raw.matchAll(/\[([^\[\]]+)\]/g)){
    lyric+=raw.slice(last,m.index);last=m.index+m[0].length;
-   const symbol=m[1].trim();const chord=symbol==='?'?'?':symbol==='7'?'7':window.CantoriaOCR?.chordName(symbol);
+   const symbol=m[1].trim();const chord=appleAIChordSymbol(symbol);
    if(!chord)throw new Error('Accordo non valido tra parentesi: '+symbol);
    anchors.push({chord,symbol:chord,anchorCharacterIndex:lyric.replace(/\|/g,'').length,verified:false,needsReview:true,unresolved:chord==='?',anchorMethod:'manual-explicit',offsetX:0});
   }
@@ -3627,33 +3703,46 @@ async function recognizePhotoText(replaceExisting=false){
   if(!stillCurrent())return;
   const raw=String(result?.transcription||'').trim();
   if(!raw||raw.length>20000)throw new Error('Trascrizione assente o troppo lunga.');
-  const parsed=parseEditedManualDraft(raw,[]);
-  const sections=parsed.sections;
-  const anchors=sections.flatMap(sec=>(sec.lines||[]).flatMap(l=>l.anchors||[]));
-  for(const a of anchors){a.anchorMethod='apple-ai-visual';a.needsReview=true;a.verified=false;}
-  const diagnostic={sourceMethod:'apple-intelligence-visual',rawOcrText:raw,totalAnchored:anchors.length,needsReview:anchors.length,anchorPositionsUncertain:anchors.filter(a=>a.unresolved).length};
   const proposedTitle=String(result?.title||'').trim().slice(0,160);
   const proposedAuthor=String(result?.author||'').trim().slice(0,160);
-  state.geometryDraft={hasGeometry:false,hasTranscription:true,sections,diagnostics:diagnostic};
-  state.ocrText=raw;state.geometryRawText=raw;
+  // Preserve the returned content BEFORE any normalization or musical parsing.
+  state.ocrText=raw;state.geometryRawText='';
+  const diagnostic={sourceMethod:'apple-intelligence-visual',rawOcrText:raw,totalAnchored:0,needsReview:0,anchorPositionsUncertain:0,normalizationWarnings:[]};
+  state.geometryDraft={hasGeometry:false,hasTranscription:false,sections:[],diagnostics:diagnostic};
   if(!state.songId){
    if(!state.photoTitle.trim())state.photoTitle=proposedTitle;
    if(!state.photoAuthor.trim())state.photoAuthor=proposedAuthor;
    if(!state.photoLiturgicalRole&&CAPTURE_LITURGICAL_ROLES.includes(result?.role))state.photoLiturgicalRole=result.role;
   }
-  state.ocrStatus='Apple Intelligence: '+anchors.length+' accordi da verificare. Correggi e conferma.';
+  let parsed;
+  try{
+   const normalized=normalizeAppleAITranscription(raw,proposedTitle,proposedAuthor);
+   diagnostic.normalizationWarnings=normalized.warnings;
+   state.ocrText=normalized.text||raw;state.geometryRawText=state.ocrText.trim();
+   parsed=parseEditedManualDraft(state.ocrText,[]);
+  }catch(formatError){
+   state.ocrStatus='Apple Intelligence ha restituito del testo. '+String(formatError?.message||formatError)+'. La risposta è conservata: correggi la trascrizione e conferma.';
+   if(replaceExisting&&currentSong()?.sections?.length)state.modal={type:'apple-ai-review'};
+   return;
+  }
+  const sections=parsed.sections;
+  const anchors=sections.flatMap(sec=>(sec.lines||[]).flatMap(l=>l.anchors||[]));
+  for(const a of anchors){a.anchorMethod='apple-ai-visual';a.needsReview=true;a.verified=false;}
+  Object.assign(diagnostic,{totalAnchored:anchors.length,needsReview:anchors.length,anchorPositionsUncertain:anchors.filter(a=>a.unresolved).length});
+  state.geometryDraft={hasGeometry:false,hasTranscription:true,sections,diagnostics:diagnostic};
+  state.ocrStatus='Apple Intelligence: '+sections.reduce((n,sec)=>n+sec.lines.length,0)+' righe, '+anchors.length+' accordi da verificare.'+(diagnostic.normalizationWarnings.length?' Formato adattato: confronta con la risposta originale.':'')+' Correggi e conferma.';
   if(replaceExisting){
    const song=currentSong();
    if(song?.photoData){
     const old=structuredClone(song);
-    song.sections=structuredClone(sections);song.ocrText=raw;song.geometryDiagnostics=structuredClone(diagnostic);song.photoParserVersion=7;song.acquisitionOrigin='photo';song.verified=false;
+    song.sections=structuredClone(sections);song.ocrText=state.ocrText;song.geometryDiagnostics=structuredClone(diagnostic);song.photoParserVersion=7;song.acquisitionOrigin='photo';song.verified=false;
     refreshDetectedKey(song);
     if(!saveStore(store)){Object.assign(song,old);state.ocrStatus='Memoria insufficiente.';}
     else state.ocrStatus='Partitura ricalcolata. Verifica gli accordi.';
    }
   }
  }catch(err){
-  if(stillCurrent())state.ocrStatus='Apple Intelligence: '+String(err?.message||err).slice(0,240)+'. Foto conservata: modifica le istruzioni e riprova, oppure trascrivi manualmente.';
+  if(stillCurrent()){state.ocrStatus='Apple Intelligence: '+String(err?.message||err).slice(0,240)+'. Foto conservata: modifica le istruzioni e riprova, oppure trascrivi manualmente.';if(replaceExisting&&currentSong()?.sections?.length)state.modal={type:'apple-ai-review'};}
  }finally{
   if(job===ocrRunId){captureOcrIndeterminate=false;state.ocrBusy=false;captureOcrProgress=state.geometryDraft?.hasTranscription?100:0;render();}
  }
@@ -3666,8 +3755,8 @@ function captureHTML(){
  const importIcon=captureIcon('<path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>');
  return `<section class="panel capture-photo-card">
    <div class="photo-capture-actions">
+    <button type="button" class="primary-btn photo-capture-choice" data-action="capture-mode" data-mode="ai" aria-pressed="${captureMode==='ai'}"${disabled}>${aiIcon}<span>Apple AI</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="manual" aria-pressed="${captureMode==='manual'}"${disabled}>${manualIcon}<span>Manuale</span></button>
-    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="ai" aria-pressed="${captureMode==='ai'}"${disabled}>${aiIcon}<span>Apple AI</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-import"${disabled}>${importIcon}<span>Importazione</span></button>
    </div>
    <input type="file" id="photoFileInput" accept="image/*,.pdf,application/pdf" class="visually-hidden-file" aria-label="Scegli foto, scatta foto o seleziona un file">
@@ -3675,7 +3764,7 @@ function captureHTML(){
    ${captureProgressHTML()}
    ${captureMessage?`<p class="capture-message" role="alert">${escape(captureMessage)}</p>`:''}
    ${capturePdfPickerHTML()}
-   ${state.photoURL&&captureMode==='ai'&&!busy?appleAIInstructionsHTML():''}
+   ${state.photoURL&&['manual','ai'].includes(captureMode)&&!busy?appleAIInstructionsHTML():''}
    ${state.photoURL&&['manual','ai'].includes(captureMode)&&busy?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Spartito in analisi">`:''}
    ${state.photoURL&&['manual','ai'].includes(captureMode)&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
       <div class="field"><input id="photoSongTitle" name="photoSongTitle" aria-label="Titolo del canto" maxlength="160" value="${escapeAttr(state.photoTitle||'')}" placeholder="Titolo del canto" autocomplete="off"><input id="photoSongAuthor" name="photoSongAuthor" aria-label="Autore o compositore" maxlength="160" value="${escapeAttr(state.photoAuthor||'')}" placeholder="Autore / compositore" autocomplete="off" style="margin-top:8px"></div>
@@ -3877,6 +3966,7 @@ function modalHTML(){const m=state.modal;
   const appearances=store.masses.reduce((count,mass)=>count+(mass.items||[]).filter(item=>item.songId===song.id).length,0);
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma eliminazione partitura"><h2>Eliminare questa partitura?</h2><p><strong>${escape(song.title)}</strong> sarà eliminata dalla biblioteca, insieme alla foto originale e agli accordi salvati.${appearances?' Sarà rimossa anche da '+appearances+' posizioni nelle scalette delle Messe.':''}</p><p>Questa operazione non può essere annullata. Prima puoi esportare un backup dalle Impostazioni.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="delete-song" style="background:#9e3e33">Elimina definitivamente</button></div></div></div>`;
  }
+ if(m.type==='apple-ai-review'){return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-label="Trascrizione da verificare"><h2>Rivedi la trascrizione</h2>${photoOcrFormHTML(true)}<div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Chiudi</button></div></div></div>`;}
  if(m.type==='reparse-photo-confirm'){
   const song=currentSong();if(!song?.photoData)return '';
   return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale tramite Apple Intelligence. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
@@ -4276,7 +4366,7 @@ function markCurrentMassSongUsed(){
  }
  return true;
 }
-function openSong(songId, shift=0, massItemId=null){const song=store.songs.find(x=>x.id===songId);if(!song)return;flowReaderId=massItemId?'song:'+massItemId:null;if(massItemId)setMassFlow(currentMass(),flowReaderId);window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
+function openSong(songId, shift=0, massItemId=null){const song=store.songs.find(x=>x.id===songId);if(!song)return;flowReaderId=massItemId?'song:'+massItemId:null;if(massItemId)setMassFlow(currentMass(),flowReaderId);window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.geometryDraft=null;state.geometryRawText='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
 function setReaderShift(value){const next=Math.max(-11,Math.min(11,Number(value)||0)),song=currentSong(),item=editableSongMassItem(song);if(state.massItemId){if(!item){notify('Messa celebrata o non modificabile.');return false;}const previous=item.shift;item.shift=next;if(!saveStore(store)){item.shift=previous;notify('Impossibile salvare la tonalità nella Messa.');return false;}}state.shift=next;return true;}
 function modifyMassItem(id,fn){const m=currentMass(),item=m?.items.find(x=>x.id===id);if(!item)return;fn(item,m);persist();render();}
 function openChordModal(si,li,ai,slot=0){state.modal={type:'chord-edit',si,li,ai,slot};render();}
@@ -4592,7 +4682,7 @@ root.addEventListener('click',e=>{
   song.photoParserVersion=7;
   song.subtitle='Trascrizione fotografica';song.acquisitionOrigin='photo';song.verified=false;
   if(!saveStore(store)){Object.assign(song,previous);notify('Spazio insufficiente per salvare la partitura.');return;}
-  state.ocrStatus='';state.page=0;render();notify('Partitura creata. Controlla gli accordi sulle sillabe.');return;
+  state.ocrStatus='';state.page=0;state.modal=null;render();notify('Partitura creata. Controlla gli accordi sulle sillabe.');return;
  }
  if(action==='song-add-mass'){
  const song=currentSong();if(!song)return;
@@ -4823,7 +4913,7 @@ root.addEventListener('input',e=>{
  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
  draft[e.target.id==='songTitleEdit'?'title':e.target.id==='songAuthorEdit'?'author':'liturgicalRole']=e.target.value;
  state.songMetaDraft=draft;return;
-}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const ready=manualScoreReady();const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!ready;const convert=root.querySelector('[data-action="convert-ocr-photo"]');if(convert)convert.disabled=!ready;const status=document.getElementById('ocrStatus');if(status&&state.photoURL){try{photoSectionsFromText(state.ocrText);status.textContent=state.ocrText.trim()===state.geometryRawText?state.ocrStatus:'Modifiche pronte da salvare.';}catch(err){status.textContent=err.message;}}return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
+}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const ready=manualScoreReady();const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!ready;const convert=root.querySelector('[data-action="convert-ocr-photo"]');if(convert)convert.disabled=!ready;const status=document.getElementById('ocrStatus');if(status&&(state.photoURL||state.songId)){try{photoSectionsFromText(state.ocrText);status.textContent=state.ocrText.trim()===state.geometryRawText?state.ocrStatus:'Modifiche pronte da salvare.';}catch(err){status.textContent=err.message;}}return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
 root.addEventListener('cancel',e=>{if(e.target.id==='photoFileInput')capturePendingMode='';},true);
 root.addEventListener('change',async e=>{
  if(e.target.id==='liturgicalRite'){liturgicalRite=e.target.value==='ambrosian'?'ambrosian':'roman';try{localStorage.setItem(LITURGICAL_RITE_KEY,liturgicalRite);}catch(_){}render();return;}
