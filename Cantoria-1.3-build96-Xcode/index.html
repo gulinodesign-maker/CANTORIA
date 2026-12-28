@@ -2768,7 +2768,7 @@ function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(
 
 const root = document.querySelector('#app');
 const store = loadStore();
-const releaseInfo={version:'1.3',build:115};
+const releaseInfo={version:'1.3',build:116};
 const visibleMassFlows=new Set();
 let flowReaderId=null;
 let miniFlowEnabled=true;
@@ -3115,20 +3115,35 @@ function massesHTML(){
  return `<div class="mass-list-action-row" role="group" aria-label="Crea una Messa"><button type="button" class="mass-create-btn" data-action="create-mass" aria-label="Crea nuova Messa"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg><span>Nuova Messa</span></button></div><h2 class="section-kicker">In programma · ${planned.length}</h2><div class="tiles">${plannedCards||'<div class="empty">Nessuna Messa in programma.</div>'}</div><h2 class="section-kicker">Storico · ${past.length}</h2><div class="tiles">${pastCards||'<div class="empty">Le Messe celebrate compariranno qui.</div>'}</div>`;
 }
 // Build 83: manual liturgical timeline, independent of MIDI chord following.
+// Liturgical order is independent of insertion order, with stable order within each moment.
+function massItemRole(item,mass,songs=store.songs){
+ const song=songs.find(s=>s.id===item.songId);
+ const role=(mass.celebratedAt&&item.archiveLiturgicalRole)||item.label||song?.liturgicalRole||song?.liturgicalFunction||'';
+ const key=String(role).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+ const aliases={'canto di ingresso':'ingresso','processione di ingresso':'ingresso','salmo responsoriale':'salmo','acclamazione al vangelo':'alleluia','acclamazione':'alleluia','presentazione dei doni':'offertorio','canto di offertorio':'offertorio','canto di comunione':'comunione','preparazione alla comunione':'agnello di dio','canto di ringraziamento':'ringraziamento','canto di uscita':'canto finale','congedo':'canto finale'};
+ return Object.hasOwn(aliases,key)?aliases[key]:key;
+}
+function massItemRank(item,mass,songs=store.songs){
+ const roles=['ingresso','atto penitenziale','gloria','salmo','alleluia','canto dopo il vangelo','preghiera dei fedeli','offertorio','santo','acclamazione memoriale','dossologia e amen','frazione del pane','padre nostro','agnello di dio','comunione','ringraziamento','canto finale'];
+ const i=roles.indexOf(massItemRole(item,mass,songs));return i<0?roles.length:i;
+}
+function orderedMassItems(mass,songs=store.songs){
+ return (mass.items||[]).map((item,i)=>({item,i,rank:massItemRank(item,mass,songs)})).sort((a,b)=>a.rank-b.rank||a.i-b.i).map(x=>x.item);
+}
 function massFlow(mass){
  const ctx=liturgicalContextFor(mass),rules=window.CantoriaLiturgical.roleNotes(ctx),amb=ctx.rite==='ambrosian';
  const steps=[],used=new Set();
  const event=(id,title)=>steps.push({id,title});
  const songs=(id,role,title)=>{
-  const matches=(mass.items||[]).filter(item=>{const song=store.songs.find(x=>x.id===item.songId);return !used.has(item.id)&&String(item.label||song?.liturgicalRole||song?.liturgicalFunction||'').trim().toLowerCase()===role.toLowerCase();});
+  const matches=orderedMassItems(mass).filter(item=>!used.has(item.id)&&massItemRole(item,mass)===role.toLowerCase());
   if(!matches.length){event(id,title||role);return;}
   for(const item of matches){used.add(item.id);const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}
  };
- event('start','Inizio celebrazione');songs('entrance','Ingresso','Processione di ingresso');event('greeting','Segno della croce e saluto');songs('penitential','Atto penitenziale');if(!rules.skipGloria)songs('gloria','Gloria');event('collect','Colletta');
- event('reading1','Prima lettura');songs('psalm','Salmo','Salmo responsoriale');event('reading2','Seconda lettura (se prevista)');if(!rules.skipAlleluia)songs('alleluia','Alleluia','Acclamazione al Vangelo');else event('acclamation','Acclamazione al Vangelo');event('gospel','Vangelo');event('homily','Omelia');
- if(amb){event('after-gospel','Canto dopo il Vangelo');event('prayers','Preghiera dei fedeli');event('peace','Scambio della pace');songs('offertory','Offertorio','Presentazione dei doni');event('creed','Credo (se previsto)');}else{event('creed','Credo (se previsto)');event('prayers','Preghiera dei fedeli');songs('offertory','Offertorio','Presentazione dei doni');}
+ event('start','Inizio celebrazione');songs('entrance','Ingresso','Processione di ingresso');event('greeting','Segno della croce e saluto');songs('penitential','Atto penitenziale');if(!rules.skipGloria||orderedMassItems(mass).some(item=>massItemRole(item,mass)==='gloria'))songs('gloria','Gloria');event('collect','Colletta');
+ event('reading1','Prima lettura');songs('psalm','Salmo','Salmo responsoriale');event('reading2','Seconda lettura (se prevista)');if(!rules.skipAlleluia)songs('alleluia','Alleluia','Acclamazione al Vangelo');else songs('acclamation','Alleluia','Acclamazione al Vangelo');event('gospel','Vangelo');event('homily','Omelia');
+ if(amb){songs('after-gospel','Canto dopo il Vangelo');event('prayers','Preghiera dei fedeli');event('peace','Scambio della pace');songs('offertory','Offertorio','Presentazione dei doni');event('creed','Credo (se previsto)');}else{event('creed','Credo (se previsto)');event('prayers','Preghiera dei fedeli');songs('offertory','Offertorio','Presentazione dei doni');}
  event('offer-prayer','Orazione sulle offerte');event('preface','Prefazio');songs('sanctus','Santo');event('eucharist','Preghiera eucaristica e consacrazione');event('memorial','Acclamazione memoriale');event('doxology','Dossologia e Amen');if(amb)event('fraction','Frazione del pane');event('father','Padre nostro');if(!amb)event('peace','Scambio della pace');songs('agnus','Agnello di Dio',amb?'Preparazione alla Comunione':'Agnello di Dio');songs('communion','Comunione');songs('thanks','Ringraziamento','Silenzio e ringraziamento');event('postcommunion','Orazione dopo la Comunione');event('blessing','Benedizione e congedo');songs('final','Canto finale');
- for(const item of mass.items||[]){if(!used.has(item.id)){const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}}
+ for(const item of orderedMassItems(mass)){if(!used.has(item.id)){const song=store.songs.find(x=>x.id===item.songId);steps.push({id:'song:'+item.id,title:item.archiveTitle||song?.title||'Canto non disponibile',item:item.id});}}
  event('end','Fine celebrazione');return steps;
 }
 function massFlowIndex(mass,steps){if(mass.celebratedAt)return steps.length;const i=steps.findIndex(x=>x.id===mass.flowStep);return i<0?0:i;}
@@ -3235,13 +3250,13 @@ function massDetailHTML(){
   `<button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✓</span><span>Celebrata</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" disabled><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`:
   `<button class="primary-btn mass-tool" type="button" data-action="add-to-mass"><span aria-hidden="true">⊕</span><span>Aggiungi canto</span></button><button class="outline-btn mass-tool" type="button" data-action="finish-mass"><span aria-hidden="true">✓</span><span>Segna celebrata</span></button><button class="outline-btn mass-tool" type="button" data-action="edit-mass-liturgical"><span aria-hidden="true">✎</span><span>Modifica Messa</span></button><button class="outline-btn mass-tool" type="button" data-action="import-to-mass"><span aria-hidden="true">⇩</span><span>Importa brano</span></button>`;
  return `<div class="mass-detail-tools" role="group" aria-label="Gestione Messa">${buttons}<button class="outline-btn mass-tool" type="button" data-action="toggle-mass-flow" aria-pressed="${visibleMassFlows.has(mass.id)}"><span aria-hidden="true">⇅</span><span>Scaletta</span></button></div><input type="file" id="massSongImportInput" accept=".cantoria.json,.json,application/json" class="visually-hidden-file" aria-label="Importa brano nella Messa">
-  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-only':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div ${visibleMassFlows.has(mass.id)?'hidden':''} class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta riordinabile tramite pressione prolungata"`:''}>${(mass.items||[]).map((item,i)=>{
+  <div class="${visibleMassFlows.has(mass.id)?'mass-flow-only':'mass-flow-hidden'}">${visibleMassFlows.has(mass.id)?massFlowHTML(mass):''}<div ${visibleMassFlows.has(mass.id)?'hidden':''} class="tiles mass-song-tiles" ${!done?`data-mass-reorder="${escapeAttr(mass.id)}" aria-label="Scaletta in ordine liturgico; riordino fra canti dello stesso momento"`:''}>${orderedMassItems(mass).map((item,i)=>{
   const song=store.songs.find(x=>x.id===item.songId);
   const title=done?(item.archiveTitle||song?.title||'Canto non disponibile'):(song?.title||'Canto non disponibile');
   const used=!!item.usedAt;
   const author=String((done?(item.archiveAuthor||song?.author):song?.author)||'').trim();
   const moment=String((done?(item.archiveLiturgicalRole||item.label||song?.liturgicalRole):(item.label||song?.liturgicalRole||song?.liturgicalFunction))||'').trim().slice(0,90);
-  return `<article class="song-card mass-song-card ${done?'mass-song-archived':used?'mass-song-used':''}" role="button" tabindex="0" data-action="read-mass-song" data-item="${escapeAttr(item.id)}" ${!done?`data-reorder-item="${escapeAttr(item.id)}"`:''} aria-label="Apri ${escapeAttr(title)}">
+  return `<article class="song-card mass-song-card ${done?'mass-song-archived':used?'mass-song-used':''}" role="button" tabindex="0" data-action="read-mass-song" data-item="${escapeAttr(item.id)}" ${!done?`data-reorder-item="${escapeAttr(item.id)}" data-liturgical-rank="${massItemRank(item,mass)}"`:''} aria-label="Apri ${escapeAttr(title)}">
     <div class="song-cover">${CATHOLIC_CORNER}<div class="cover-content"><div class="cover-label">${escape(title)}</div>${author?`<div class="cover-author">(${escape(author)})</div>`:''}${moment?`<div class="cover-liturgical">${escape(moment)}</div>`:''}</div>
     ${!done&&used?`<button type="button" class="mass-song-reset" data-action="reset-mass-item-used" data-item="${escapeAttr(item.id)}" title="Rendi di nuovo disponibile" aria-label="Rendi di nuovo disponibile ${escapeAttr(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 0 6"/><path d="M4 4v6h6"/></svg></button>`:''}
     ${!done?`<button type="button" class="mass-song-remove" data-action="ask-remove-mass-item" data-item="${escapeAttr(item.id)}" title="Rimuovi dalla Messa" aria-label="Rimuovi ${escapeAttr(title)} dalla Messa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`:''}
@@ -3281,15 +3296,17 @@ function aiLevelSelection(value){
 function aiAcquisitionToggleHTML(){
  return '<button type="button" class="outline-btn ai-acquisition-toggle" data-action="toggle-ai-acquisition" aria-controls="aiAcquisitionPanel" aria-expanded="'+aiAcquisitionOpen+'">✦ Acquisizione AI</button>';
 }
+const CANTORIA_APPLE_AI_DEFAULT="Trascrivi solo ciò che è visibile nello spartito fornito. Leggi dall'alto al basso e da sinistra a destra. Distingui titolo, autore, testo cantato e accordi. Mantieni tutte le strofe e ripetizioni realmente stampate, le introduzioni strumentali e l'ordine originale. Associa ciascun accordo alla sillaba direttamente sotto la sua posizione orizzontale. Mantieni le sigle originali (italiane o internazionali), inclusi bemolli, diesis, minori, settime e bassi. Non inventare, non completare parti mancanti, non correggere l'armonia per plausibilità. Se un accordo è illeggibile usa [?]. Non leggere note del pentagramma come sigle. Non includere intestazioni estranee, numeri di pagina o watermark nel testo.";
+const CANTORIA_APPLE_AI_KEY='cantoria.apple-ai.instructions.v1';
+function appleAIInstructions(){try{return localStorage.getItem(CANTORIA_APPLE_AI_KEY)||CANTORIA_APPLE_AI_DEFAULT;}catch(_){return CANTORIA_APPLE_AI_DEFAULT;}}
+function appleAIInstructionsHTML(){
+ return '<details class="ai-acquisition-panel"><summary>Istruzioni Apple Intelligence</summary>'+
+ '<label for="appleAIInstructions">Istruzioni di conversione</label><textarea id="appleAIInstructions" rows="8" maxlength="8000">'+escape(appleAIInstructions())+'</textarea>'+
+ '<button type="button" class="outline-btn" data-action="save-apple-ai-instructions">Salva istruzioni</button> '+
+ '<button type="button" class="outline-btn" data-action="reset-apple-ai-instructions">Ripristina originali</button></details>';
+}
 function aiAcquisitionPanelHTML(forceOpen=false){
- const level=AI_ACQUISITION_LEVELS[aiAcquisitionLevel];
- return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel" aria-label="Acquisizione AI"'+(forceOpen||aiAcquisitionOpen?'':' hidden')+'>'+
-  '<label for="aiAcquisitionLevel">Potenza di calcolo</label>'+
-  '<input type="range" id="aiAcquisitionLevel" min="0" max="3" step="1" value="'+aiAcquisitionLevel+'" aria-valuetext="'+level.name+'" />'+
-  '<div class="ai-level-ticks" aria-hidden="true">'+AI_ACQUISITION_LEVELS.map((item,i)=>'<span data-ai-level="'+i+'" aria-current="'+(i===aiAcquisitionLevel)+'">'+item.name+'</span>').join('')+'</div>'+
-  '<div class="ai-acquisition-metrics" aria-live="polite"><div><span>Potenza selezionata</span><strong id="aiAcquisitionSelection">'+level.name+'</strong></div><div><span>Costo stimato</span><strong id="aiAcquisitionCost">Non disponibile</strong></div></div>'+
-  '<p class="ai-activation-note" role="status">In attesa dell’autorizzazione OpenAI. Il costo sarà mostrato prima dell’invio; nessuna foto viene trasmessa e nessun costo viene addebitato in questa versione.</p>'+
-  '<button type="button" class="primary-btn ai-start" disabled>Avvia analisi AI</button><button type="button" class="outline-btn capture-cancel" data-action="cancel-ai-acquisition">Annulla</button></section>';
+ return '<section id="aiAcquisitionPanel" class="ai-acquisition-panel"'+(forceOpen||aiAcquisitionOpen?'':' hidden')+'><p>Apple Intelligence · locale · 0 €</p>'+appleAIInstructionsHTML()+'</section>';
 }
 function setAiAcquisitionLevel(value,rootNode){
  aiAcquisitionLevel=aiLevelSelection(value);
@@ -3387,8 +3404,7 @@ function captureProgressHTML(){
 }
 function manualScoreReady(){
  const draft=String(state.ocrText||'').trim();
- return !state.ocrBusy&&!captureLoading&&!!draft&&!!state.geometryDraft?.hasGeometry&&
-  !!state.geometryDraft.sections?.some(sec=>sec.lines?.length)&&validManualDraft(draft);
+ return !state.ocrBusy&&!captureLoading&&!!draft&&validManualDraft(draft);
 }
 function manualConfirmActionsHTML(busy=false){
  const ready=!busy&&manualScoreReady();
@@ -3397,7 +3413,7 @@ function manualConfirmActionsHTML(busy=false){
   '<button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function capturePendingActionsHTML(){
- if(captureMode==='manual')return manualConfirmActionsHTML(true);
+ if(['manual','ai'].includes(captureMode))return manualConfirmActionsHTML(true);
  return '<div class="capture-final-actions"><button type="button" class="outline-btn capture-cancel" data-action="cancel-capture">Annulla</button></div>';
 }
 function setCaptureOCRProgress(value,stage){
@@ -3457,7 +3473,7 @@ async function finishCaptureImage(image,epoch,mode){
  if(!captureStillCurrent(epoch,mode))return;
  if(!validCaptureImage(image))throw new Error('Immagine non valida o troppo grande.');
  clearCaptureDraft();state.photoURL=image;capturePdf=null;captureLoading=false;captureLoadingStage='';captureMessage='';
- if(mode==='manual')await recognizePhotoText();else render();
+ if(mode==='ai')await recognizePhotoText();else {state.ocrStatus='Trascrivi manualmente oppure avvia Apple Intelligence.';render();}
 }
 async function loadCaptureFile(file){
  if(!file||!['manual','ai'].includes(capturePendingMode)||captureLoading||state.ocrBusy||state.view!=='capture')return;
@@ -3503,19 +3519,19 @@ function photoOcrFormHTML(inReader=false) {
  return '<section class="photo-ocr-panel" aria-label="Riconoscimento foto">' +
   (inReader?'<div class="ai-acquisition-actions">':'') +
   '<button type="button" class="primary-btn photo-ocr-start" data-action="recognize-photo"' +
-  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Rileggi spartito') + '</button>' + (inReader?aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML():'') +
+  (state.ocrBusy?' disabled':'') + '>◉ ' + (state.ocrBusy?'Analisi in corso…':'Analizza con Apple Intelligence') + '</button>' + (inReader?aiAcquisitionToggleHTML() + '</div>' + aiAcquisitionPanelHTML():'') +
    '<p class="photo-ocr-status" id="ocrStatus" aria-live="polite">' +
   escape(state.ocrStatus||'Dopo la lettura, correggi le parole e gli accordi.') + '</p>' +
   '<div class="field"><label for="photoOcrText">Trascrizione da verificare</label>' +
   '<textarea id="photoOcrText" name="ocrText" rows="10" maxlength="20000" spellcheck="false" placeholder="# STROFA&#10;Be[SOL]nedetto sei [RE]Signore">' +
   escape(draft) + '</textarea></div>' +
   '<details class="photo-ocr-help"><summary>Come correggere gli accordi</summary>' +
-  '<p>Gli accordi sono tra parentesi quadre, nel punto in cui iniziano: es. Be[SOL]nedetto. Correggi il testo o sposta, aggiungi ed elimina gli accordi direttamente qui. Le righe non modificate conservano le coordinate OCR; le altre usano le posizioni che indichi. [?] indica un simbolo da verificare. Una riga di soli accordi resta strumentale. Inizia una sezione con # STROFA o # RITORNELLO.</p></details>' +
+  '<p>Gli accordi sono tra parentesi quadre, nel punto in cui iniziano: es. Be[SOL]nedetto. Correggi il testo o sposta, aggiungi ed elimina gli accordi direttamente qui. Le righe non modificate conservano gli ancoraggi proposti dall’IA; le altre usano le posizioni che indichi. [?] indica un simbolo da verificare. Una riga di soli accordi resta strumentale. Inizia una sezione con # STROFA o # RITORNELLO.</p></details>' +
   (inReader ?
     '<button type="button" class="primary-btn photo-save" data-action="convert-ocr-photo"' + (!ready?' disabled':'') + '>Crea partitura modificabile</button>' +
     '<button type="button" class="outline-btn photo-save" data-action="save-ocr-text">Salva solo trascrizione</button>' :
     '<button type="submit" class="outline-btn photo-save" name="photoMode" value="photo"' + (state.ocrBusy?' disabled':'') + '>Salva solo la foto</button>') +
-  '<p class="photo-draft-notice">Allineamento geometrico sperimentale: i simboli e le posizioni incerti sono da verificare sulla fotografia. Senza coordinate OCR non viene inventata una collocazione. Non riconosce le note sul pentagramma.</p>' +
+  '<p class="photo-draft-notice">Le associazioni proposte dall’IA devono essere verificate sulla foto. Non vengono rilevate note e durate del pentagramma.</p>' +
   '</section>';
 }
 // Editable transcription: bracketed chord tokens carry an explicit character
@@ -3581,12 +3597,12 @@ function parseEditedManualDraft(text,original){
 function validManualDraft(text){try{photoSectionsFromText(text);return true;}catch(_){return false;}}
 function photoSectionsFromText(text){
  const source=String(text||'').trim();
- if(!source||!state.geometryDraft?.hasGeometry||!state.geometryDraft.sections?.some(s=>s.lines?.length))throw new Error('Nessuna partitura riconosciuta. Rileggi la foto.');
- if(source===state.geometryRawText)return structuredClone(state.geometryDraft.sections);
- return parseEditedManualDraft(source,state.geometryDraft.sections).sections;
+ if(!source)throw new Error('Inserisci la trascrizione.');
+ if(source===state.geometryRawText&&state.geometryDraft?.sections?.length)return structuredClone(state.geometryDraft.sections);
+ return parseEditedManualDraft(source,state.geometryDraft?.sections||[]).sections;
 }
 function manualSavedDiagnostics(sections){
- const d=structuredClone(state.geometryDraft.diagnostics||{});
+ const d=structuredClone(state.geometryDraft?.diagnostics||{sourceMethod:'manual-entry'});
  const anchors=sections.flatMap(sec=>(sec.lines||[]).flatMap(l=>l.anchors||[]));
  const standalone=sections.flatMap(sec=>[...(sec.chordsOnly||[]),...(sec.chordRows||[]).flat()]);
  d.userEdited=String(state.ocrText||'').trim()!==state.geometryRawText;
@@ -3597,106 +3613,51 @@ function manualSavedDiagnostics(sections){
 }
 async function recognizePhotoText(replaceExisting=false){
  if(state.ocrBusy)return;
- if(!state.songId){state.photoTitle=document.getElementById('photoSongTitle')?.value||state.photoTitle||'';state.photoAuthor=document.getElementById('photoSongAuthor')?.value||state.photoAuthor||'';}
+ if(!state.songId){state.photoTitle=document.getElementById('photoSongTitle')?.value??state.photoTitle??'';state.photoAuthor=document.getElementById('photoSongAuthor')?.value??state.photoAuthor??'';}
  const image=state.songId?currentSong()?.photoData:state.photoURL;
  if(!image){notify('Prima scatta o scegli una foto.');return;}
- captureOcrProgress=0;captureOcrIndeterminate=true;captureOcrStage='Preparazione OCR…';state.ocrBusy=true;state.ocrStatus='Preparazione OCR…';
- if(!state.songId){state.geometryDraft=null;state.geometryRawText='';}
- let worker,result,engine='tesseract-bbox',jobActive=true;
- const job=++ocrRunId;
- const sourceSongId=state.songId;
+ captureOcrProgress=0;captureOcrIndeterminate=true;captureOcrStage='Apple Intelligence · analisi locale…';state.ocrBusy=true;state.ocrStatus=captureOcrStage;
+ const job=++ocrRunId,sourceSongId=state.songId;
  const stillCurrent=()=>job===ocrRunId&&sourceSongId===state.songId&&(sourceSongId||state.view==='capture')&&image===(state.songId?currentSong()?.photoData:state.photoURL);
  try{
   render();
   const native=window.Capacitor?.Plugins?.CantoriaOCRLocal;
-  if(window.Capacitor?.isNativePlatform?.()&&native?.recognize){
-   try{
-    setCaptureOCRProgress(0,'Analisi locale dello spartito…');
-    const local=await boundedOCR(native.recognize({image}),45000,'Tempo massimo OCR locale superato');
-    if(!stillCurrent())return;
-    if(!Array.isArray(local?.words)||!local.words.length)throw new Error('Nessuna parola con coordinate');
-    result={data:local};engine='apple-vision-bbox';
-   }catch(err){console.warn('OCR locale:',err);if(!stillCurrent())return;setCaptureOCRProgress(0,'OCR locale non riuscito · avvio riconoscimento classico…');}
-  }
-  if(!result){
-   await boundedOCR(loadOcrLibrary(),32000,'Caricamento del motore OCR scaduto');
-   if(!stillCurrent())return;
-   worker=await boundedOCR(window.Tesseract.createWorker('ita+eng',1,{logger:message=>{
-   if(!jobActive||!stillCurrent())return;
-   if(message.status==='recognizing text'&&typeof message.progress==='number'){
-    captureOcrIndeterminate=false;state.ocrStatus='Lettura della foto: '+Math.round(message.progress*100)+'%';}
-   else if(message.status==='loading language traineddata')
-    state.ocrStatus='Preparazione OCR italiano e inglese…';
-   const status=document.getElementById('ocrStatus');
-   if(status)status.textContent=state.ocrStatus;
-   if(message.status==='recognizing text'&&typeof message.progress==='number')setCaptureOCRProgress(message.progress*90,state.ocrStatus);
-   else if(captureOcrProgress===0)setCaptureOCRProgress(0,state.ocrStatus);
-   }}),60000,'Preparazione del motore OCR scaduta',late=>{try{Promise.resolve(late?.terminate()).catch(()=>{});}catch(_){}});
-   if(!stillCurrent())return;
-   activeOcrWorker=worker;
-   await boundedOCR(worker.setParameters({preserve_interword_spaces:"1"}),10000,'Configurazione OCR scaduta');
-   if(!stillCurrent())return;
-   result=await boundedOCR(worker.recognize(image,{}, {text:true,blocks:true}),90000,'Lettura dello spartito scaduta');
-  }
+  if(!window.Capacitor?.isNativePlatform?.()||!native?.recognizeAI)throw new Error('Apple Intelligence visiva richiede la versione iOS/iPadOS 27 dell’app.');
+  const result=await boundedOCR(native.recognizeAI({image,instructions:appleAIInstructions()}),180000,'Tempo massimo Apple Intelligence superato.');
   if(!stillCurrent())return;
-  captureOcrIndeterminate=true;
-  setCaptureOCRProgress(90,'Lettura completata · verifica degli accordi…');
-  // Ignore stale OCR if the user has chosen a different photograph.
-  if(!stillCurrent())return;
-  const metadata=window.CantoriaMetadata?.analyze(result.data)||null;
-  state.photoMetadata=metadata;
+  const raw=String(result?.transcription||'').trim();
+  if(!raw||raw.length>20000)throw new Error('Trascrizione assente o troppo lunga.');
+  const parsed=parseEditedManualDraft(raw,[]);
+  const sections=parsed.sections;
+  const anchors=sections.flatMap(sec=>(sec.lines||[]).flatMap(l=>l.anchors||[]));
+  for(const a of anchors){a.anchorMethod='apple-ai-visual';a.needsReview=true;a.verified=false;}
+  const diagnostic={sourceMethod:'apple-intelligence-visual',rawOcrText:raw,totalAnchored:anchors.length,needsReview:anchors.length,anchorPositionsUncertain:anchors.filter(a=>a.unresolved).length};
+  const proposedTitle=String(result?.title||'').trim().slice(0,160);
+  const proposedAuthor=String(result?.author||'').trim().slice(0,160);
+  state.geometryDraft={hasGeometry:false,hasTranscription:true,sections,diagnostics:diagnostic};
+  state.ocrText=raw;state.geometryRawText=raw;
   if(!state.songId){
-   if(!state.photoTitle.trim()&&metadata?.title)state.photoTitle=metadata.title;
-   if(!state.photoAuthor.trim()&&metadata?.author)state.photoAuthor=metadata.author;
-   if(!state.photoLiturgicalRole)state.photoLiturgicalRole=visibleLiturgicalRole(result.data);
-  }else{
-   const song=currentSong();
-   if(song&&metadata){
-    const originalTitle=song.title,originalAuthor=song.author;
-    if(metadata.title&&/^(?:Canto fotografato|Canto senza titolo)/i.test(song.title||''))song.title=metadata.title;
-    if(metadata.author&&!String(song.author||'').trim())song.author=metadata.author;
-    if((song.title!==originalTitle||song.author!==originalAuthor)&&!saveStore(store)){
-     song.title=originalTitle;song.author=originalAuthor;
-    }
-   }
+   if(!state.photoTitle.trim())state.photoTitle=proposedTitle;
+   if(!state.photoAuthor.trim())state.photoAuthor=proposedAuthor;
+   if(!state.photoLiturgicalRole&&CAPTURE_LITURGICAL_ROLES.includes(result?.role))state.photoLiturgicalRole=result.role;
   }
-  state.ocrText=String(result.data?.text||'').trim().slice(0,20000);
-  const rawOcr=state.ocrText;
-  state.geometryDraft=validateManualGeometry(window.CantoriaGeometry?.parseGeometry(result.data,{excludedRowIds:metadata?.excludedRowIds||[]})||null);
-  if(state.geometryDraft?.diagnostics){state.geometryDraft.diagnostics.sourceMethod=engine;state.geometryDraft.diagnostics.rawOcrText=rawOcr;}
-  if(state.geometryDraft?.sections?.some(sec=>sec.lines?.length))state.ocrText=manualPreview(state.geometryDraft.sections);
-  state.geometryRawText=state.ocrText.trim();
-  const diag=state.geometryDraft?.diagnostics;
-  if(!state.geometryDraft?.sections?.some(s=>s.lines?.length)){
-   state.ocrStatus='Coordinate insufficienti per associare gli accordi. Salva la foto e riprova.';
-  }else{
-   state.ocrStatus='Coordinate conservate. '+diag.totalAnchored+' accordi; '+diag.needsReview+' da verificare.'+(diag.anchorPositionsUncertain?' '+diag.anchorPositionsUncertain+' posizioni incerte.':'')+
-    (diag.mergedChordsSeparated?' '+diag.mergedChordsSeparated+' simboli separati da gruppi attaccati.':'');
-   if(replaceExisting){
-    const song=currentSong();
-    if(song?.photoData){
-     const old={sections:song.sections,ocrText:song.ocrText,geometryDiagnostics:song.geometryDiagnostics,title:song.title,author:song.author,photoParserVersion:song.photoParserVersion,verified:song.verified,key:song.key,acquisitionOrigin:song.acquisitionOrigin};
-     song.sections=structuredClone(state.geometryDraft.sections);
-     refreshDetectedKey(song);
-     song.ocrText=state.ocrText;
-     song.geometryDiagnostics=structuredClone(diag);
-     if(diag.refrainInferredFromRepeats&&/^Canto fotografato/i.test(song.title||''))song.title=diag.suggestedTitle;
-     song.photoParserVersion=7;song.acquisitionOrigin='photo';song.verified=false;
-     if(!saveStore(store)){Object.assign(song,old);state.ocrStatus='Memoria insufficiente.';}
-     else state.ocrStatus='Partitura ricalcolata. Verifica gli accordi nelle impostazioni.';
-    }
+  state.ocrStatus='Apple Intelligence: '+anchors.length+' accordi da verificare. Correggi e conferma.';
+  if(replaceExisting){
+   const song=currentSong();
+   if(song?.photoData){
+    const old=structuredClone(song);
+    song.sections=structuredClone(sections);song.ocrText=raw;song.geometryDiagnostics=structuredClone(diagnostic);song.photoParserVersion=7;song.acquisitionOrigin='photo';song.verified=false;
+    refreshDetectedKey(song);
+    if(!saveStore(store)){Object.assign(song,old);state.ocrStatus='Memoria insufficiente.';}
+    else state.ocrStatus='Partitura ricalcolata. Verifica gli accordi.';
    }
   }
  }catch(err){
-  console.error('OCR:',err);
-  if(stillCurrent())state.ocrStatus='Riconoscimento non riuscito: '+String(err?.message||err||'errore OCR').slice(0,160)+'. Riprova: la foto è conservata.';
+  if(stillCurrent())state.ocrStatus='Apple Intelligence: '+String(err?.message||err).slice(0,240)+'. Foto conservata: modifica le istruzioni e riprova, oppure trascrivi manualmente.';
  }finally{
-  jobActive=false;
-  if(worker){if(activeOcrWorker===worker)activeOcrWorker=null;releaseOcrWorker(worker);}
-  if(job===ocrRunId){captureOcrIndeterminate=false;state.ocrBusy=false;captureOcrProgress=state.geometryDraft?.hasGeometry?100:0;render();}
+  if(job===ocrRunId){captureOcrIndeterminate=false;state.ocrBusy=false;captureOcrProgress=state.geometryDraft?.hasTranscription?100:0;render();}
  }
 }
-
 function captureHTML(){
  const busy=captureLoading||state.ocrBusy;
  const disabled=busy?' disabled':'';
@@ -3706,7 +3667,7 @@ function captureHTML(){
  return `<section class="panel capture-photo-card">
    <div class="photo-capture-actions">
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="manual" aria-pressed="${captureMode==='manual'}"${disabled}>${manualIcon}<span>Manuale</span></button>
-    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="ai" aria-pressed="${captureMode==='ai'}"${disabled}>${aiIcon}<span>AI</span></button>
+    <button type="button" class="outline-btn photo-capture-choice" data-action="capture-mode" data-mode="ai" aria-pressed="${captureMode==='ai'}"${disabled}>${aiIcon}<span>Apple AI</span></button>
     <button type="button" class="outline-btn photo-capture-choice" data-action="capture-import"${disabled}>${importIcon}<span>Importazione</span></button>
    </div>
    <input type="file" id="photoFileInput" accept="image/*,.pdf,application/pdf" class="visually-hidden-file" aria-label="Scegli foto, scatta foto o seleziona un file">
@@ -3714,9 +3675,9 @@ function captureHTML(){
    ${captureProgressHTML()}
    ${captureMessage?`<p class="capture-message" role="alert">${escape(captureMessage)}</p>`:''}
    ${capturePdfPickerHTML()}
-   ${state.photoURL&&captureMode==='ai'?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima dello spartito">${aiAcquisitionPanelHTML(true)}`:''}
-   ${state.photoURL&&captureMode==='manual'&&busy?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Spartito in analisi">`:''}
-   ${state.photoURL&&captureMode==='manual'&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
+   ${state.photoURL&&captureMode==='ai'&&!busy?appleAIInstructionsHTML():''}
+   ${state.photoURL&&['manual','ai'].includes(captureMode)&&busy?`<img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Spartito in analisi">`:''}
+   ${state.photoURL&&['manual','ai'].includes(captureMode)&&!busy?`<form id="photoSongForm" class="photo-draft-form"><img class="photo-draft-preview" src="${escapeAttr(state.photoURL)}" alt="Anteprima foto dello spartito">
       <div class="field"><input id="photoSongTitle" name="photoSongTitle" aria-label="Titolo del canto" maxlength="160" value="${escapeAttr(state.photoTitle||'')}" placeholder="Titolo del canto" autocomplete="off"><input id="photoSongAuthor" name="photoSongAuthor" aria-label="Autore o compositore" maxlength="160" value="${escapeAttr(state.photoAuthor||'')}" placeholder="Autore / compositore" autocomplete="off" style="margin-top:8px"></div>
       <div class="field capture-liturgical-field"><label for="photoSongLiturgicalRole">Funzione liturgica</label>
        <select id="photoSongLiturgicalRole" name="photoSongLiturgicalRole" aria-label="Funzione liturgica del canto">
@@ -3755,7 +3716,7 @@ function followToleranceLabel(value){
  return n<25?'Molto reattivo':n<50?'Reattivo':n<70?'Equilibrato':n<90?'Prudente':'Molto prudente';
 }
 function settingsHTML(){
- return `<div class="form-wrap">
+ return `<div class="form-wrap"><div class="panel"><h3>Apple Intelligence</h3>${appleAIInstructionsHTML()}</div>
  <div class="panel liturgical-settings">
   <h3>Calendario liturgico</h3>
   <p>I colori dell'app e i suggerimenti per i canti cambiano automaticamente con la data. Le Messe programmate usano il proprio giorno di celebrazione.</p>
@@ -3918,9 +3879,9 @@ function modalHTML(){const m=state.modal;
  }
  if(m.type==='reparse-photo-confirm'){
   const song=currentSong();if(!song?.photoData)return '';
-  return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale con le coordinate OCR. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
+  return `<div class="modal-shade"><div class="modal-card" role="alertdialog" aria-modal="true" aria-label="Conferma ricalcolo accordi"><h2>Ricalcolare gli accordi?</h2><p>La partitura verrà ricalcolata dalla fotografia originale tramite Apple Intelligence. Le modifiche manuali fatte sulle sillabe e sugli accordi saranno sostituite. La fotografia originale resterà disponibile.</p><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button type="button" class="primary-btn" data-action="reparse-photo">Ricalcola accordi</button></div></div></div>`;
  }
- if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>Biblioteca: filtro per momento liturgico combinabile con autore e ricerca.</li><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
+ if(m.type==='release-notes')return `<div class="modal-shade"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Novità"><h2>CANTORIA ${escape(releaseInfo.version)} (${Number.isInteger(releaseInfo.build)?releaseInfo.build:'…'})</h2><ul><li>I canti di ogni Messa sono ordinati automaticamente per momento liturgico.</li><li>Biblioteca: filtro per momento liturgico combinabile con autore e ricerca.</li><li>Miniatura GRAFCET richiudibile e swipe distinti per brani e momenti liturgici. Ricerca automatica dell’archivio autorizzato.</li><li>Nessun brano dimostrativo al primo avvio. I dati già salvati restano intatti.</li><li>L’informativa sulla privacy è accessibile dalle Impostazioni.</li><li>L’avviso di verifica compare solo nelle impostazioni dei brani acquisiti da foto.</li><li>LED verde di connessione MIDI, migliore lettura armonica e blocco modifica in Play.</li><li>Corretto il collegamento Core MIDI nativo su iOS.</li><li>Ingresso USB MIDI al posto del microfono.</li><li>Separazione armonica automatica e avanzamento del canto.</li><li>Associazione dei pulsanti ai tasti MIDI con pressione prolungata.</li></ul><div class="modal-actions"><button type="button" class="primary-btn" data-action="close-modal">Chiudi</button></div></div></div>`;
 
 
  if(m.type==='key-analysis'){
@@ -4009,7 +3970,7 @@ if(m.type==='new-mass')return `<div class="modal-shade"><form class="modal-card"
    ${[['','Automatico dal calendario'],['green','Verde'],['white','Bianco'],['red','Rosso'],['violet','Viola'],['morello','Morello'],['rose','Rosa'],['black','Nero']].map(([id,name])=>`<option value="${id}" ${mass.liturgicalColor===id?'selected':''}>${name}</option>`).join('')}
    </select></div><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button class="primary-btn">Salva</button></div></form></div>`;
  }
- if(m.type==='add-to-mass')return `<div class="modal-shade"><form class="modal-card" id="addToMassForm"><h2>Aggiungi alla Messa</h2><p>Il canto verrà inserito in fondo alla scaletta. Potrai spostarlo successivamente.</p><p class="mass-liturgical-hint" id="massLiturgicalHint"></p>${m.massId?`<input type="hidden" name="massId" value="${escapeAttr(m.massId)}">`:`<div class="field"><label>Messa</label><select name="massId">${store.masses.map(x=>`<option value="${escapeAttr(x.id)}">${escape(x.name)}</option>`).join('')}</select></div>`}<div class="field"><label>Canto</label><select name="songId">${store.songs.map(s=>`<option value="${escapeAttr(s.id)}" ${s.id===m.songId?'selected':''}>${escape(s.title)}</option>`).join('')}</select><div class="mass-song-recommendation" id="massSongRecommendation" aria-live="polite"></div></div><div class="field"><label>Momento</label><select name="label">${['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale'].map(role=>`<option value="${escapeAttr(role)}" ${role===(store.songs.find(s=>s.id===m.songId)?.liturgicalRole||'Ingresso')?'selected':''}>${escape(role)}</option>`).join('')}</select></div><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button class="primary-btn">Aggiungi</button></div></form></div>`;
+ if(m.type==='add-to-mass')return `<div class="modal-shade"><form class="modal-card" id="addToMassForm"><h2>Aggiungi alla Messa</h2><p>Seleziona uno o più canti per lo stesso momento liturgico. Potrai riordinarli nella scaletta.</p><p class="mass-liturgical-hint" id="massLiturgicalHint"></p>${m.massId?`<input type="hidden" name="massId" value="${escapeAttr(m.massId)}">`:`<div class="field"><label>Messa</label><select name="massId">${store.masses.map(x=>`<option value="${escapeAttr(x.id)}">${escape(x.name)}</option>`).join('')}</select></div>`}<div class="field"><label>Canti</label><select name="songId" multiple size="5" required aria-label="Seleziona uno o più canti">${store.songs.map(s=>`<option value="${escapeAttr(s.id)}" ${s.id===m.songId?'selected':''}>${escape(s.title)}</option>`).join('')}</select><div class="mass-song-recommendation" id="massSongRecommendation" aria-live="polite"></div></div><div class="field"><label>Momento</label><select name="label">${['Ingresso','Atto penitenziale','Gloria','Salmo','Alleluia','Offertorio','Santo','Agnello di Dio','Comunione','Ringraziamento','Canto finale'].map(role=>`<option value="${escapeAttr(role)}" ${role===(store.songs.find(s=>s.id===m.songId)?.liturgicalRole||'Ingresso')?'selected':''}>${escape(role)}</option>`).join('')}</select></div><div class="modal-actions"><button type="button" class="outline-btn" data-action="close-modal">Annulla</button><button class="primary-btn">Aggiungi</button></div></form></div>`;
  if(m.type==='row-band-color')return rowBandColorModal(m);
  if(m.type==='band-chords')return chordBandEditModal(m);
  if(m.type==='lyric-edit')return lyricTextEditModal(m);
@@ -4178,7 +4139,7 @@ function updateMassSongSuggestions(){
  const note=form.querySelector('#massLiturgicalHint');
  if(note)note.textContent=(ctx.celebration||ctx.label)+' · '+api.COLORS[mass?.liturgicalColor||ctx.color].name+' · '+(liturgicalRite==='ambrosian'?'Rito ambrosiano':'Rito romano')+'. '+rules.hint;
  const existing=Array.from(songSelect.options);
- const selected=state.modal?.songId||songSelect.value;
+ const selected=new Set(Array.from(songSelect.selectedOptions||[],opt=>opt.value));if(!selected.size&&state.modal?.songId)selected.add(state.modal.songId);
  const role=moment.value;
  const ranked=existing.map((opt,index)=>{
   const song=store.songs.find(x=>x.id===opt.value);
@@ -4188,8 +4149,7 @@ function updateMassSongSuggestions(){
   item.opt.textContent=(item.rank>=4?'★ ':'')+(item.song?.title||'Brano sconosciuto')+(item.rank>=4?' · consigliato':'');
   songSelect.appendChild(item.opt);
  }
- const selectedExists=ranked.some(r=>r.opt.value===selected);
- songSelect.value=selectedExists?selected:(ranked[0]?.opt.value||'');
+ for(const r of ranked)r.opt.selected=selected.has(r.opt.value);
  const recommendation=form.querySelector('#massSongRecommendation');
  if(recommendation){
   const n=ranked.filter(x=>x.rank>=4).length;
@@ -4317,6 +4277,7 @@ function markCurrentMassSongUsed(){
  return true;
 }
 function openSong(songId, shift=0, massItemId=null){const song=store.songs.find(x=>x.id===songId);if(!song)return;flowReaderId=massItemId?'song:'+massItemId:null;if(massItemId)setMassFlow(currentMass(),flowReaderId);window.CantoriaMIDIFollow?.reset(songId);state.songId=songId;state.ocrText=String(song.ocrText||'');state.ocrStatus='';state.shift=shift;state.page=0;state.massItemId=massItemId;state.modal=null;render();}
+function setReaderShift(value){const next=Math.max(-11,Math.min(11,Number(value)||0)),song=currentSong(),item=editableSongMassItem(song);if(state.massItemId){if(!item){notify('Messa celebrata o non modificabile.');return false;}const previous=item.shift;item.shift=next;if(!saveStore(store)){item.shift=previous;notify('Impossibile salvare la tonalità nella Messa.');return false;}}state.shift=next;return true;}
 function modifyMassItem(id,fn){const m=currentMass(),item=m?.items.find(x=>x.id===id);if(!item)return;fn(item,m);persist();render();}
 function openChordModal(si,li,ai,slot=0){state.modal={type:'chord-edit',si,li,ai,slot};render();}
 function makeCantoriaPdf(song,shift=0){
@@ -4616,6 +4577,8 @@ root.addEventListener('click',e=>{
  if(action==='capture-import'){if(!captureLoading&&!state.ocrBusy){const input=document.getElementById('songImportCaptureInput');if(input){input.value='';input.click();}}return;}
  if(action==='capture-pdf-page'){selectCapturePdfPage(Number(document.getElementById('capturePdfPage')?.value));return;}
  if(action==='toggle-ai-acquisition'){toggleAiAcquisition(el);return;}
+ if(action==='save-apple-ai-instructions'){const t=document.getElementById('appleAIInstructions')?.value.trim();if(!t||t.length>8000){notify('Istruzioni non valide.');return;}try{localStorage.setItem(CANTORIA_APPLE_AI_KEY,t);notify('Istruzioni salvate. Verranno usate alla prossima analisi.');}catch(_){notify('Impossibile salvare le istruzioni.');}return;}
+ if(action==='reset-apple-ai-instructions'){try{localStorage.removeItem(CANTORIA_APPLE_AI_KEY);const field=document.getElementById('appleAIInstructions');if(field)field.value=CANTORIA_APPLE_AI_DEFAULT;notify('Istruzioni originali ripristinate.');}catch(_){notify('Impossibile ripristinare le istruzioni.');}return;}
  if(action==='recognize-photo'){recognizePhotoText();return;}
  if(action==='save-ocr-text'){const song=currentSong();if(song?.photoData){song.ocrText=state.ocrText.trim().slice(0,20000);persist();notify('Trascrizione salvata.');}return;}
  if(action==='convert-ocr-photo'){
@@ -4731,11 +4694,11 @@ root.addEventListener('click',e=>{
    notify(inMass?'Brano e momento liturgico aggiornati nella Messa e in Biblioteca.':'Dati del brano salvati in Biblioteca.');return;
   }
  if(action==='show-key-analysis'){state.modal={type:'key-analysis'};render();return;}
- if(action==='edit-tonality'){state.modal={type:'tonality-edit'};render();return;}
+ if(action==='edit-tonality'){if(state.massItemId){notify('Usa + e − per cambiare la tonalità soltanto in questa Messa.');return;}state.modal={type:'tonality-edit'};render();return;}
  if(action==='export-song'){exportSongFile(store.songs.find(s=>s.id===el.dataset.song),'share');return;}
  if(action==='card-pdf'){const song=store.songs.find(s=>s.id===el.dataset.song);if(song?.sections?.length)exportPdf('share',song,0);return;}
  if(action==='share-song'||action==='download-song'){exportSongFile(currentSong(),action==='share-song'?'share':'download');return;}
-  if(action==='shift-up'||action==='shift-down'||action==='reset-shift'){state.shift=action==='reset-shift'?0:state.shift+(action==='shift-up'?1:-1);state.shift=Math.min(11,Math.max(-11,state.shift));render();return;}
+  if(action==='shift-up'||action==='shift-down'||action==='reset-shift'){setReaderShift(action==='reset-shift'?0:state.shift+(action==='shift-up'?1:-1));render();return;}
  if(action==='print'){state.modal={type:'pdf-export'};render();return;}
  if(action==='pdf-preview'||action==='pdf-share'||action==='pdf-download'){exportPdf(action.slice(4));return;}
  if(action==='create-mass'){state.modal={type:'new-mass'};render();return;}
@@ -4816,7 +4779,7 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
   if(!saveStore(store)){song.bandColors=old;alert('Impossibile salvare i colori.');return;}
   state.modal=null;notify('Colori delle pill salvati nel brano.');return;
  }
- if(form.id==='addToMassForm'){const m=store.masses.find(x=>x.id===f.get('massId'));if(!m||m.celebratedAt)return;const songId=String(f.get('songId'));if(!store.songs.some(x=>x.id===songId))return;m.items.push({id:makeId(),songId,label:String(f.get('label')||'Canto'),shift:0});state.massId=m.id;state.view='masses';state.modal=null;persist();render();return;}
+ if(form.id==='addToMassForm'){const m=store.masses.find(x=>x.id===f.get('massId'));if(!m||m.celebratedAt)return;const songIds=[...new Set(f.getAll('songId').map(String))].filter(id=>store.songs.some(x=>x.id===id));if(!songIds.length){notify('Seleziona almeno un canto.');return;}const label=String(f.get('label')||'Canto'),old=m.items.slice();const roleOf=item=>String(item.label||store.songs.find(s=>s.id===item.songId)?.liturgicalRole||'').trim().toLowerCase();let index=m.items.length;for(let i=m.items.length-1;i>=0;i--)if(roleOf(m.items[i])===label.toLowerCase()){index=i+1;break;}m.items.splice(index,0,...songIds.map(songId=>({id:makeId(),songId,label,shift:0})));if(!saveStore(store)){m.items=old;notify('Impossibile salvare i canti nella Messa.');return;}state.massId=m.id;state.view='masses';state.modal=null;render();return;}
  if(form.id==='chordEditForm'){const m=state.modal,ln=currentSong()?.sections[m.si]?.lines[m.li];if(!ln)return;const chord=window.CantoriaOCR?.chordName(String(f.get('chord')||'').trim())||'',slot=Number(f.get('slot'));if(!chord||!Number.isInteger(slot)){notify('Accordo non valido, es. MI/7.');return;}if(m.ai===-1)ln.anchors.push({slot,chord,verified:true,needsReview:false,anchorCharacterIndex:null,offsetX:0});else ln.anchors[m.ai]={...ln.anchors[m.ai],slot,chord,symbol:chord,verified:true,needsReview:false,unresolved:false,anchorCharacterIndex:null,offsetX:0};ln.anchors.sort((a,b)=>a.slot-b.slot);persist();state.modal=null;render();return;}
  if(form.id==='chordOnlyEditForm'){
    const m=state.modal,sec=currentSong()?.sections[m?.si];
@@ -4828,7 +4791,7 @@ root.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const 
    else{row[m.ai]=chord;if(Array.isArray(geom)&&geom[m.ai]){geom[m.ai].symbol=chord;geom[m.ai].needsReview=false;}}
    persist();state.modal=null;render();return;
   }
-  if(form.id==='tonalityForm'){const song=currentSong();if(song){song.key=String(f.get('songKey')||'');song.keySource='manual';persist();}state.modal=null;render();return;}
+  if(form.id==='tonalityForm'){const song=currentSong();if(state.massItemId){notify('Usa + e − per la tonalità di questa Messa.');return;}if(song){song.key=String(f.get('songKey')||'');song.keySource='manual';persist();}state.modal=null;render();return;}
   if(form.id==='photoSongForm'){
   if(!state.photoURL){notify('Prima scegli una fotografia.');return;}
   if(state.ocrBusy||captureLoading)return;
@@ -4860,7 +4823,7 @@ root.addEventListener('input',e=>{
  const draft=state.songMetaDraft?.songId===song.id?state.songMetaDraft:songMetaDraftFor(song);
  draft[e.target.id==='songTitleEdit'?'title':e.target.id==='songAuthorEdit'?'author':'liturgicalRole']=e.target.value;
  state.songMetaDraft=draft;return;
-}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const ready=manualScoreReady();const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!ready;const convert=root.querySelector('[data-action="convert-ocr-photo"]');if(convert)convert.disabled=!ready;const status=document.getElementById('ocrStatus');if(status&&state.geometryDraft?.hasGeometry){try{photoSectionsFromText(state.ocrText);status.textContent=state.ocrText.trim()===state.geometryRawText?state.ocrStatus:'Modifiche pronte da salvare.';}catch(err){status.textContent=err.message;}}return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
+}if(e.target.id==='photoSongTitle'){state.photoTitle=e.target.value;return;}if(e.target.id==='photoSongAuthor'){state.photoAuthor=e.target.value;return;}if(e.target.id==='photoOcrText'){state.ocrText=e.target.value.slice(0,20000);const ready=manualScoreReady();const confirm=document.getElementById('manualCaptureConfirm');if(confirm)confirm.disabled=!ready;const convert=root.querySelector('[data-action="convert-ocr-photo"]');if(convert)convert.disabled=!ready;const status=document.getElementById('ocrStatus');if(status&&state.photoURL){try{photoSectionsFromText(state.ocrText);status.textContent=state.ocrText.trim()===state.geometryRawText?state.ocrStatus:'Modifiche pronte da salvare.';}catch(err){status.textContent=err.message;}}return;}if(e.target.id==='search'){state.filter=e.target.value;const pos=e.target.selectionStart;render();const s=root.querySelector('#search');s?.focus();if(s?.setSelectionRange)s.setSelectionRange(pos,pos);}});
 root.addEventListener('cancel',e=>{if(e.target.id==='photoFileInput')capturePendingMode='';},true);
 root.addEventListener('change',async e=>{
  if(e.target.id==='liturgicalRite'){liturgicalRite=e.target.value==='ambrosian'?'ambrosian':'roman';try{localStorage.setItem(LITURGICAL_RITE_KEY,liturgicalRite);}catch(_){}render();return;}
@@ -4875,7 +4838,7 @@ root.addEventListener('change',async e=>{
    preview.style.background=e.target.value;
   return;
  }
- if(e.target.id==='songKeyInline'){const song=currentSong();if(song){song.key=e.target.value;song.keySource='manual';persist();render();}return;}if(e.target.id==='massSongImportInput'){
+ if(e.target.id==='songKeyInline'){const song=currentSong();if(state.massItemId){notify('Usa + e − per la tonalità di questa Messa.');render();return;}if(song){song.key=e.target.value;song.keySource='manual';persist();render();}return;}if(e.target.id==='massSongImportInput'){
  const file=e.target.files?.[0],mass=currentMass();if(!file||!mass||mass.celebratedAt)return;
  try{if(file.size>3000000)throw new Error('File troppo grande');const song=importSongFile(await file.text());
  mass.items ||= [];mass.items.push({id:makeId(),songId:song.id,label:'',shift:0});persist();render();notify('Brano importato nella Messa: '+song.title);
@@ -4938,6 +4901,13 @@ function setupMassSongReorder(){
    const r=other.getBoundingClientRect();
    const sameRow=Math.abs(y-(r.top+r.height/2))<r.height*.47;
    if(y<r.top+r.height/2-3||(sameRow&&x<r.left+r.width/2)){before=other;break;}
+  }
+  const rank=Number(drag.card.dataset.liturgicalRank);
+  if(Number.isFinite(rank)){
+   const min=cards.filter(card=>Number(card.dataset.liturgicalRank)<rank).length;
+   const max=cards.filter(card=>Number(card.dataset.liturgicalRank)<=rank).length;
+   const proposed=before?cards.indexOf(before):cards.length;
+   before=cards[Math.max(min,Math.min(max,proposed))]||null;
   }
   if(before){
    if(drag.card.nextElementSibling!==before)drag.list.insertBefore(drag.card,before);
@@ -5015,7 +4985,9 @@ function setupMassSongReorder(){
   const target=ids.indexOf(active.itemId);
   const allowed=mass&&mass.id===active.massId&&!mass.celebratedAt&&ids.length===mass.items.length;
   const previous=allowed?mass.items.slice():null;
-  const updated=allowed?reorderedMassItems(mass.items,active.itemId,target):null;
+  const ordered=allowed?orderedMassItems(mass):null;
+  const moved=ordered?reorderedMassItems(ordered,active.itemId,target):null;
+  const updated=moved?orderedMassItems({...mass,items:moved}):null;
   const changed=updated&&updated.some((item,i)=>item!==mass.items[i]);
   skipClickUntil=Date.now()+850;
   closeGhost();
