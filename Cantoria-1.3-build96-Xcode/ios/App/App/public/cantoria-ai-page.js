@@ -111,14 +111,14 @@ function draftRow(gray,w,h,mask,row,glyph,chord){
   return [broad];}).filter(Boolean).flat();
  return {...row,words,chordWords,bbox:bbox(words.map(x=>x.bbox)),text:words.map(x=>x.text).join(' '),chars:words.reduce((a,x)=>a+x.chars,0),uncertain:words.reduce((a,x)=>a+x.uncertain,0),confidence:words.reduce((a,x)=>a+x.confidence*x.chars,0)/words.reduce((a,x)=>a+x.chars,0)};
 }
-function rowAsChords(row,next,context=false){
+function rowAsChords(row,next,context=false,params){
  const band=row.chordWords?.length?row.chordWords:row.words;
  const n=band.length,valid=band.filter(x=>x.chord?.accepted);if(!n)return null;
  const nextPlausible=next&&next.bbox.y0-row.bbox.y1<Math.max(row.h,next.h)*2.0&&next.bbox.x0<row.bbox.x1+row.h*2&&next.bbox.x1>row.bbox.x0-row.h&&next.chars>=5;
  // Require model evidence; lowercase lyric words matching a single note are not enough.
  const textLooksChord=w=>/^(?:[A-G]|DO|RE|MI|FA|SOL|LA|SI)(?:[#b♯♭]?)(?:[0-9mM+\-\/]*|maj7|sus4)$/i.test(w.text);
  const uppercase=band.filter(w=>/^[A-Z]/.test(w.text)).length;
- const direct=valid.length&&((valid.length>=2&&valid.length/n>=.55)||(n===1&&nextPlausible&&row.chars<=5&&(uppercase||textLooksChord(band[0])))||(nextPlausible&&valid.length/n>=.5&&row.chars/n<=5&&row.h<=next.h*1.3));
+ const direct=valid.length&&((valid.length>=2&&valid.length/n>=params.chordRowRatio)||(n===1&&nextPlausible&&row.chars<=5&&(uppercase||textLooksChord(band[0])))||(nextPlausible&&valid.length/n>=.5&&row.chars/n<=5&&row.h<=next.h*1.3));
  // On a sheet with several positively identified chord bands, a short
  // sparse band immediately above a substantial lyric row may be handwritten
  // but unreadable. Preserve unresolved slots instead of corrupting the lyrics.
@@ -127,7 +127,7 @@ function rowAsChords(row,next,context=false){
  if(!direct&&!(context&&sparse))return null;
  return band.map(w=>({...w,text:w.chord?.accepted?w.chord.label:'?',confidence:w.chord?.accepted?100*w.chord.confidence:0,symbols:[]}));
 }
-function classifyRows(rows){
+function classifyRows(rows,params){
  // Pick a persistent main text column by the number of long, confident row clusters.
  const starts=[];for(const r of rows){let group=[];function add(){if(group.reduce((n,x)=>n+x.chars,0)>=10)starts.push({x:group[0].bbox.x0,h:r.h});group=[];}
  for(const word of r.words){if(group.length&&word.bbox.x0-group.at(-1).bbox.x1>r.h*3.2)add();group.push(word);}add();}
@@ -141,12 +141,12 @@ function classifyRows(rows){
   r.chordWords=r.chordWords.filter(x=>x.bbox.x0>=col.x-col.h*2&&x.bbox.x0<=r.bbox.x1+1);
  }}
  // Ignore very unreliable graphic fragments; retain short local chord rows near usable text.
- const cleaned=rows.filter(r=>r.chars>=2&&r.confidence>=43&&r.bbox.x1-r.bbox.x0>=r.h*.7);
+ const cleaned=rows.filter(r=>r.chars>=2&&r.confidence>=params.minRowConfidence&&r.bbox.x1-r.bbox.x0>=r.h*.7);
  const out=[];let uncertain=0,chars=0,recognizedChords=0;
- const established=cleaned.filter((r,i)=>rowAsChords(r,cleaned[i+1])).length>=3;
- for(let i=0;i<cleaned.length;i++){const r=cleaned[i],next=cleaned[i+1],band=rowAsChords(r,next,established);
+ const established=cleaned.filter((r,i)=>rowAsChords(r,cleaned[i+1],false,params)).length>=3;
+ for(let i=0;i<cleaned.length;i++){const r=cleaned[i],next=cleaned[i+1],band=rowAsChords(r,next,established,params);
   if(band){recognizedChords+=band.filter(x=>x.text!=='?').length;out.push({...r,kind:'chords',words:band});continue;}
-  if(r.chars<4||r.confidence<58||r.uncertain/r.chars>.53)continue;
+  if(r.chars<params.minTextCharacters||r.confidence<params.minTextConfidence||r.uncertain/r.chars>params.maxUncertainFraction)continue;
   chars+=r.chars;uncertain+=r.uncertain;out.push({...r,kind:'lyrics'});
  }
  // Remove clearly disconnected header/footer artefacts, but only when
@@ -180,21 +180,20 @@ function toTranscription(result){
  if(pending.length)lines.push(pending.map(c=>'['+c.text+']').join(' '));
  return {transcription:lines.length?(/^#/.test(lines[0])?'':'# STROFA\n')+lines.join('\n'):'',lyricLines:lyrics.length,anchors};
 }
-let models=null;
-function modelObjects(){if(!models){const kit=root.CantoriaAIWeights,rt=root.CantoriaAIRuntime;if(!kit||!rt)throw Error('Pesi di Cantoria AI mancanti nell’app.');models={glyph:rt.createClassifier(kit.glyph),chord:rt.createClassifier(kit.chord)};}return models;}
 async function analyzeRaster(gray,w,h,options={}){
  if(!(gray instanceof Uint8Array)||gray.length!==w*h||w<20||h<20||w*h>5_000_000)throw Error('Immagine non valida per Cantoria AI.');
  const check=()=>{if(options.cancelled?.())throw Error('Analisi annullata.');};
  const progress=(v,s)=>options.progress?.(v,s);
+ const snapshot=await root.CantoriaAIModels.snapshot();check();
  progress(7,'Cantoria AI · segmentazione della pagina');await delay();check();
  const mask=threshold(gray,w,h), bounds=paperBounds(gray,w,h);if(bounds[0]>0||bounds[1]<w){for(let y=0;y<h;y++){mask.fill(0,y*w,y*w+bounds[0]);mask.fill(0,y*w+bounds[1],(y+1)*w);}}const cs=components(mask,w,h),rows=groupRows(cs,w,h);
  progress(24,'Cantoria AI · lettura di testo e accordi');await delay();check();
  if(rows.length>350)throw Error('Troppi elementi nella foto: ritaglia lo spartito.');
- const {chord,glyph}=modelObjects(),draft=[];
+ const {chord,glyph,parameters}=snapshot,draft=[];
  for(let i=0;i<rows.length;i++){check();if(rows[i].cs.length>=2){const r=draftRow(gray,w,h,mask,rows[i],glyph,chord);if(r)draft.push(r);}if(i%4===0){progress(24+Math.round(64*i/Math.max(1,rows.length)),'Cantoria AI · lettura '+(i+1)+'/'+rows.length);await delay();}}
  progress(92,'Cantoria AI · associazione geometrica');await delay();check();
- const result=classifyRows(draft),transcribed=toTranscription(result);
- return {...transcribed,title:result.title||'',model:'Cantoria AI 0.3',diagnostics:{sourceMethod:'cantoria-ai-local',candidateRows:rows.length,paperBounds:bounds,lyricLines:transcribed.lyricLines,readCharacters:result.chars,uncertainCharacters:result.uncertain,recognizedChords:result.recognizedChords,prototype:true},rows:result.rows};
+ const result=classifyRows(draft,parameters),transcribed=toTranscription(result);
+ return {...transcribed,title:result.title||'',model:snapshot.label,diagnostics:{modelVersion:snapshot.version,modelDigest:snapshot.digest,sourceMethod:'cantoria-ai-local',candidateRows:rows.length,paperBounds:bounds,lyricLines:transcribed.lyricLines,readCharacters:result.chars,uncertainCharacters:result.uncertain,recognizedChords:result.recognizedChords,prototype:true},rows:result.rows};
 }
 async function recognize(image,options={}){
  const start=Date.now();if(typeof image!=='string'||!/^data:image\//i.test(image))throw Error('Fotografia non valida.');
@@ -205,6 +204,6 @@ async function recognize(image,options={}){
  canvas.width=canvas.height=1;
  const r=await analyzeRaster(gray,w,h,options);return {...r,rawResponse:r.transcription,seconds:(Date.now()-start)/1000};
 }
-root.CantoriaAI=Object.freeze({recognize,analyzeRaster,ready:()=>!!root.CantoriaAIWeights&&!!root.CantoriaAIRuntime});
+root.CantoriaAI=Object.freeze({recognize,analyzeRaster,ready:()=>!!root.CantoriaAIModels&&!!root.CantoriaAIRuntime});
 if(typeof module!=='undefined'&&module.exports)module.exports=root.CantoriaAI;
 })(typeof window!=='undefined'?window:globalThis);
