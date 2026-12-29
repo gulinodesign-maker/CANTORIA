@@ -1,4 +1,4 @@
-/* Cantoria AI 0.3 — offline raster segmentation and learned glyph/chord inference.
+/* Cantoria AI 0.5 — offline raster segmentation and learned glyph/chord inference.
    Does not perform staff-note recognition, use a lyric database or call external services. */
 (function(root){
 'use strict';
@@ -160,6 +160,33 @@ function classifyRows(rows,params){
  chars=selected.filter(x=>x.kind==='lyrics').reduce((n,r)=>n+r.chars,0);uncertain=selected.filter(x=>x.kind==='lyrics').reduce((n,r)=>n+r.uncertain,0);recognizedChords=selected.filter(x=>x.kind==='chords').reduce((n,r)=>n+r.words.filter(w=>w.text!=='?').length,0);
  return {rows:selected,chars,uncertain,recognizedChords,title};
 }
+function refineWords(result,words){
+ const mid=b=>(b.y0+b.y1)/2;
+ const bands=new Map(), updated=[];
+ for(const w of words){
+  const b=w.bbox;
+  if(!b||!(w.confidence>=65)||!w.text||b.x1<=b.x0||b.y1<=b.y0)continue;
+  const r=result.rows.reduce((a,t)=>!a||Math.abs(mid(t.bbox)-mid(b))<Math.abs(mid(a.bbox)-mid(b))?t:a,null);
+  if(!r||r.kind!=='lyrics'||Math.abs(mid(r.bbox)-mid(b))>r.h*.72||b.x1<r.bbox.x0-r.h||b.x0>r.bbox.x1+r.h)continue;
+  if(!bands.has(r))bands.set(r,[]);
+  bands.get(r).push(w);
+ }
+ for(const [r,ws] of bands){
+  ws.sort((a,b)=>a.bbox.x0-b.bbox.x0);
+  const text=ws.map(w=>w.text).join(' ');
+  if(text.length<r.text.length*.72||text.length>r.text.length*1.45||!/[a-zÀ-ÿ]{3}/i.test(text)||ws[0].bbox.x0>r.bbox.x0+r.h||ws.at(-1).bbox.x1<r.bbox.x1-r.h)continue;
+  if(ws.some((w,i)=>i&&w.bbox.x0<ws[i-1].bbox.x1-r.h*.2))continue;
+  const originals=r.words.flatMap(w=>w.symbols);
+  r.words=ws.map(w=>{
+   if(w.symbols?.length&&w.symbols.map(s=>s.text).join('')===w.text)return w;
+   const letters=Array.from(w.text),b=w.bbox;
+   const local=originals.filter(s=>{const x=(s.bbox.x0+s.bbox.x1)/2;return x>=b.x0&&x<=b.x1});
+   return {...w,symbols:letters.map((text,i)=>({text,bbox:local.length===letters.length?local[i].bbox:{...b,x0:b.x0+(b.x1-b.x0)*i/letters.length,x1:b.x0+(b.x1-b.x0)*(i+1)/letters.length},estimated:local.length!==letters.length}))};
+  });
+  r.text=text;r.bbox=bbox(ws.map(w=>w.bbox));updated.push(r);
+ }
+ return updated.length;
+}
 function toTranscription(result){
  const lines=[],lyrics=[],anchors=[];let pending=[],previous=null;
  for(const row of result.rows){
@@ -173,7 +200,7 @@ function toTranscription(result){
   for(const c of pending){const x=c.bbox.x0;if(x<row.bbox.x0-row.h*1.5||x>row.bbox.x1+row.h*1.5||!chars.length){lines.push('['+c.text+']');continue;}const best=chars.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);const a=byIndex.get(best.index)||[];a.push(c.text);byIndex.set(best.index,a);anchors.push({symbol:c.text,index:best.index,x,needsReview:true});}
   pending=[];previous=null;
   // A section heading is emitted only if explicitly detected; otherwise generic label (not invented lyric).
-  if(/^(?:STROFA(?:\s+[IVX\d]+)?|RITORNELLO|INTRO|FINALE|PONTE)\s*$/i.test(text.trim())){lines.push('# '+text.trim().toUpperCase());continue;}
+  if(/^(?:STROFA(?:\s+[IVX\d]+)?|RITORNELLO|RIT[.]?|INTRO|FINALE|PONTE)\s*$/i.test(text.trim())){lines.push('# '+text.trim().toUpperCase().replace(/^RIT[.]?$/,'RITORNELLO'));continue;}
   let decorated='';for(let i=0;i<text.length;i++)decorated+=(byIndex.get(i)||[]).map(x=>'['+x+']').join('')+text[i];
   lines.push(decorated);lyrics.push(text);
  }
@@ -192,8 +219,15 @@ async function analyzeRaster(gray,w,h,options={}){
  const {chord,glyph,parameters}=snapshot,draft=[];
  for(let i=0;i<rows.length;i++){check();if(rows[i].cs.length>=2){const r=draftRow(gray,w,h,mask,rows[i],glyph,chord);if(r)draft.push(r);}if(i%4===0){progress(24+Math.round(64*i/Math.max(1,rows.length)),'Cantoria AI · lettura '+(i+1)+'/'+rows.length);await delay();}}
  progress(92,'Cantoria AI · associazione geometrica');await delay();check();
- const result=classifyRows(draft,parameters),transcribed=toTranscription(result);
- return {...transcribed,title:result.title||'',model:snapshot.label,diagnostics:{modelVersion:snapshot.version,modelDigest:snapshot.digest,sourceMethod:'cantoria-ai-local',candidateRows:rows.length,paperBounds:bounds,lyricLines:transcribed.lyricLines,readCharacters:result.chars,uncertainCharacters:result.uncertain,recognizedChords:result.recognizedChords,prototype:true},rows:result.rows};
+ const result=classifyRows(draft,parameters);
+ let refinedRows=0;
+ if(options.readWords){
+  progress(94,'Cantoria AI · verifica delle parole in italiano');
+  const words=await options.readWords();check();
+  if(words.length)refinedRows=refineWords(result,words);
+ }
+ const transcribed=toTranscription(result);
+ return {...transcribed,title:result.title||'',model:snapshot.label,diagnostics:{readerVersion:"0.5",refinedRows,modelVersion:snapshot.version,modelDigest:snapshot.digest,sourceMethod:'cantoria-ai-local',candidateRows:rows.length,paperBounds:bounds,lyricLines:transcribed.lyricLines,readCharacters:result.chars,uncertainCharacters:result.uncertain,recognizedChords:result.recognizedChords,prototype:true},rows:result.rows};
 }
 async function recognize(image,options={}){
  const start=Date.now();if(typeof image!=='string'||!/^data:image\//i.test(image))throw Error('Fotografia non valida.');
@@ -202,8 +236,19 @@ async function recognize(image,options={}){
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('Elaborazione immagine non disponibile.');
  ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(im,0,0,w,h);const gray=root.CantoriaAIRuntime.grayFromRGBA(ctx.getImageData(0,0,w,h).data);
  canvas.width=canvas.height=1;
- const r=await analyzeRaster(gray,w,h,options);return {...r,rawResponse:r.transcription,seconds:(Date.now()-start)/1000};
+ const readWords=async()=>{
+  const native=root.Capacitor?.Plugins?.CantoriaOCRLocal;
+  if(!native?.recognize)return [];
+  let timer;
+  try{
+   const data=await Promise.race([native.recognize({image,lyricsOnly:true}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),15000)})]);
+   if(!data?.words?.length)return [];
+   const scaleBox=b=>({x0:b.x0*scale,x1:b.x1*scale,y0:b.y0*scale,y1:b.y1*scale});
+   return data.words.map(v=>({...v,bbox:scaleBox(v.bbox),symbols:(v.symbols||[]).map(s=>({...s,bbox:scaleBox(s.bbox)}))}));
+  }catch{return [];}finally{clearTimeout(timer);}
+ };
+ const r=await analyzeRaster(gray,w,h,{...options,readWords});return {...r,rawResponse:r.transcription,seconds:(Date.now()-start)/1000};
 }
 root.CantoriaAI=Object.freeze({recognize,analyzeRaster,ready:()=>!!root.CantoriaAIModels&&!!root.CantoriaAIRuntime});
-if(typeof module!=='undefined'&&module.exports)module.exports=root.CantoriaAI;
+if(typeof module!=='undefined'&&module.exports)module.exports={...root.CantoriaAI,refineWords,toTranscription};
 })(typeof window!=='undefined'?window:globalThis);

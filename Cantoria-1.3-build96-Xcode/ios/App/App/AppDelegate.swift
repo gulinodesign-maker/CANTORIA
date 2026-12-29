@@ -415,7 +415,7 @@ public class CantoriaOCRLocalPlugin: CAPPlugin, CAPBridgedPlugin {
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = ["it-IT", "en-US"]
                 // Automatic language correction can corrupt chord symbols.
-                request.usesLanguageCorrection = false
+                request.usesLanguageCorrection = call.getBool("lyricsOnly") ?? false
                 let handler = VNImageRequestHandler(cgImage: raster, orientation: .up, options: [:])
                 try handler.perform([request])
                 let width = CGFloat(raster.width), height = CGFloat(raster.height)

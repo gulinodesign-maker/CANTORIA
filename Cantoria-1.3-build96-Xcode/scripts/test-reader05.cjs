@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'), ai=require('../cantoria-ai-page.js');
+const box=(x0,x1,y0=20)=>({x0,x1,y0,y1:y0+10});
+const row={kind:'lyrics',h:10,bbox:box(0,100),text:'Sara serena',words:[{symbols:[]}]};
+const page={rows:[{kind:'chords',h:10,bbox:box(45,65,4),words:[{text:'?',bbox:box(45,65,4)}]},row]};
+const words=[{text:'Sarà',confidence:97,bbox:box(0,40)},{text:'serena',confidence:98,bbox:box(45,100)}];
+assert.equal(ai.refineWords(page,words.slice(0,1)),0);
+assert.equal(ai.refineWords(page,words),1);
+assert.equal(ai.toTranscription(page).transcription,'# STROFA\nSarà [?]serena');
+assert.equal(ai.refineWords(page,words.map(w=>({...w,confidence:20}))),0);
+console.log('PASS');
