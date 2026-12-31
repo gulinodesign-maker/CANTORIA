@@ -32,9 +32,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Locate Android SDK and install required platform
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0"
       - run: npm ci
       - run: bash tests/verify.sh
       - run: npm run sync && cd android && ./gradlew --no-daemon assembleDebug assembleRelease
@@ -77,8 +82,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-        if: steps.signing.outputs.ready == 'true'
       - name: Sign, verify and generate manifest
         if: steps.signing.outputs.ready == 'true'
         env:
@@ -87,8 +90,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sdkmanager "build-tools;36.0.0"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" "build-tools;36.0.0"
+          tools="$sdk/build-tools/36.0.0"
           umask 077
           key="$RUNNER_TEMP/cantoria.p12"
           trap 'rm -f "$key"' EXIT
