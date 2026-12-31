@@ -1,0 +1,145 @@
+name: Cantoria Android
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Android/**'
+      - '.github/workflows/cantoria-android.yml'
+  pull_request:
+    paths:
+      - 'Android/**'
+      - '.github/workflows/cantoria-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cantoria-android-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: Android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Android/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Locate Android SDK and install required platform
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0"
+      - run: npm ci
+      - run: bash tests/verify.sh
+      - run: npm run sync && cd android && ./gradlew --no-daemon assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cantoria-Android-debug
+          path: Android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cantoria-Android-unsigned
+          path: Android/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cantoria-Android-unsigned
+          path: dist
+      - name: Validate release signing configuration
+        id: signing
+        env:
+          KEYSTORE: ${{ secrets.CANTORIA_ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.CANTORIA_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::APK compiled; official release not published because persistent signing secrets are missing."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.signing.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Sign, verify and generate manifest
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          KEYSTORE: ${{ secrets.CANTORIA_ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.CANTORIA_ANDROID_KEYSTORE_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" "build-tools;36.0.0"
+          tools="$sdk/build-tools/36.0.0"
+          umask 077
+          key="$RUNNER_TEMP/cantoria.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          "$tools/zipalign" -f -p 4 dist/app-release-unsigned.apk dist/aligned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias cantoria --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out dist/Cantoria.apk dist/aligned.apk
+          "$tools/apksigner" verify --verbose --print-certs dist/Cantoria.apk
+          "$tools/zipalign" -c -p 4 dist/Cantoria.apk
+          python3 Android/scripts/release_manifest.py Android/web/release.json dist/Cantoria.apk dist/update.json
+          "$tools/aapt" dump badging dist/Cantoria.apk > dist/badging.txt
+          grep -F "package: name='it.gulinodesign.cantoria' versionCode='$(jq -r .build dist/update.json)' versionName='$(jq -r .version dist/update.json)'" dist/badging.txt
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release download android-latest -p Cantoria.apk -D "$RUNNER_TEMP/previous-apk"
+            old="$("$tools/apksigner" verify --print-certs "$RUNNER_TEMP/previous-apk/Cantoria.apk" | grep 'Signer #1 certificate SHA-256 digest:')"
+            new="$("$tools/apksigner" verify --print-certs dist/Cantoria.apk | grep 'Signer #1 certificate SHA-256 digest:')"
+            test "$old" = "$new" || { echo "::error::Release signing certificate changed; stop."; exit 1; }
+          fi
+      - name: Publish stable download and update manifest
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er .version dist/update.json)"
+          build="$(jq -er .build dist/update.json)"
+          tag="android-v${version}-b${build}"
+          # Never publish an older build or replace a previously issued APK.
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release download android-latest -p update.json -D "$RUNNER_TEMP/previous"
+            previous="$(jq -er .build "$RUNNER_TEMP/previous/update.json")"
+            if [ "$build" -le "$previous" ]; then
+              echo "Build $build already published or older; no change."
+              exit 0
+            fi
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Version tag already exists; refusing to overwrite the signed version."
+            exit 1
+          fi
+          gh release create "$tag" dist/Cantoria.apk dist/update.json --target "$GITHUB_SHA" --title "Cantoria Android $version ($build)" --notes "APK signed for direct installation; no Google Play." --latest=false
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest dist/Cantoria.apk --clobber
+            gh release upload android-latest dist/update.json --clobber
+          else
+            gh release create android-latest dist/Cantoria.apk dist/update.json --target "$GITHUB_SHA" --title "Cantoria Android – Download" --notes "Latest stable APK and update manifest." --latest=false
+          fi
+          gh release view "$tag" --json url,assets
+          gh release view android-latest --json url,assets
