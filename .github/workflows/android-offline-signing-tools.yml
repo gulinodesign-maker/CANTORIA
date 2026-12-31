@@ -1,0 +1,26 @@
+name: Android offline signing tools
+on:
+  push:
+    branches: [android/direct-distribution]
+    paths: ['.github/workflows/android-offline-signing-tools.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Locate official Android build tools
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          "$manager" --sdk_root="$sdk" "build-tools;36.0.0"
+          mkdir -p "${{ runner.temp }}/signing-tools"
+          cp "$sdk/build-tools/36.0.0/lib/apksigner.jar" "${{ runner.temp }}/signing-tools/"
+          cp "$sdk/build-tools/36.0.0/zipalign" "${{ runner.temp }}/signing-tools/"
+          sha256sum "${{ runner.temp }}/signing-tools/"*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-36-signing-tools
+          path: ${{ runner.temp }}/signing-tools/
+          if-no-files-found: error
